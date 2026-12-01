@@ -18,3 +18,22 @@
 	<type_traits>
 	<mariadb/mysql.h>
 
+1795845306 source:c:\users\cadt\onedrive - cambodia academy of digital technology\cadt y2\dsa\project\smartcampus\smart campus\main.cpp
+	<raylib.h>
+	<raygui.h>
+	<cstring>
+	<cstdio>
+	<cstdlib>
+	<string>
+	<iostream>
+	<fstream>
+	<sstream>
+	<iomanip>
+	<tuple>
+	<ctime>
+	<cctype>
+	<map>
+	<stdexcept>
+	<type_traits>
+	<mariadb/mysql.h>
+
