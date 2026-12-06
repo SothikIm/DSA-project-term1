@@ -35,8 +35,7 @@ map<string, string> load_env(const string& filepath = ".env") {
     map<string, string> env;
     ifstream ifs(filepath);
     if (!ifs.is_open()) {
-        cerr << "Can't open file: " << filepath << "\n";
-        return env;
+        throw runtime_error("Cannot find a file.\n");
     }
     string line;
     while (getline(ifs >> ws, line)) {
