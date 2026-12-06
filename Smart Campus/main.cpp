@@ -69,41 +69,13 @@ struct UserSession {
     int studentId;
 };
 
-struct RoomCardData {
-    int id;
-    char type[32];
-    char code[16];
-    char name[32];
-    int capacity;
-    bool isOccupied;
-    int selectedDateIdx;
-    int selectedSlotIdx;
-};
-
 constexpr int ROOM_TEXTURE_COUNT = 3;
-constexpr int ROOM_COUNT = 10;
 
 const char* GetRoomImagePath(int textureIndex) {
     if (textureIndex == 0) return "Hall.png";
     if (textureIndex == 1) return "Lab.png";
     if (textureIndex == 2) return "Theory.png";
     return "";
-}
-
-int GetRoomTextureIndex(const char* roomType) {
-    if (strcmp(roomType, "Conference Hall") == 0) return 0;
-    if (strcmp(roomType, "Computer Lab") == 0) return 1;
-    if (strcmp(roomType, "Classroom") == 0) return 2;
-    return -1;
-}
-
-const char* InferRoomNameFromCode(const char* code, const char* roomType) {
-    if (code != nullptr) {
-        if (strcmp(code, "F101") == 0) return "Cosmo Hall";
-        if (strcmp(code, "F202") == 0) return "Jupiter Room";
-        if (strcmp(code, "F105") == 0) return "Unicorn Room";
-    }
-    return roomType != nullptr && roomType[0] != '\0' ? roomType : "Room";
 }
 
 void DrawRoomSchematic(int textureIndex, Rectangle box, const Texture2D roomTextures[ROOM_TEXTURE_COUNT], Font customFont) {
@@ -267,7 +239,7 @@ AppScreen UpdateAndDrawLoginScreen(Font customFont, UserSession &outUser, Textur
     DrawRectangleLinesEx(passwordBoxBounds, 2, (activeBox == BOX_PASSWORD) ? BLUE : GRAY);
 
     if (passwordLetterCount == 0 && activeBox != BOX_PASSWORD) {
-        DrawTextEx(customFont, "••••••••", (Vector2){ passwordBoxBounds.x + 10, passwordBoxBounds.y + 10 }, 16, 1, GRAY);
+        DrawTextEx(customFont, "ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½", (Vector2){ passwordBoxBounds.x + 10, passwordBoxBounds.y + 10 }, 16, 1, GRAY);
     } else {
         char maskedPassword[64] = "\0";
         for (int i = 0; i < passwordLetterCount; i++) {
@@ -333,37 +305,17 @@ AppScreen UpdateAndDrawDashboard(
     static int nameLen = 0;
     static int idLen = 0;
 
-    static bool initializedRooms = false;
-    static RoomCardData rooms[ROOM_COUNT] = {
-        { 1,  "Conference Hall", "F101", "Cosmo Hall",   150, false, 0, 0 },
-        { 2,  "Classroom",       "E203", "Classroom",     60, false, 0, 1 },
-        { 3,  "Computer Lab",    "A005", "Computer Lab",  35, true,  0, 2 },
-        { 4,  "Conference Hall", "F202", "Jupiter Room",   75, false, 0, 0 },
-        { 5,  "Classroom",       "E103", "Classroom",      60, true,  0, 0 },
-        { 6,  "Classroom",       "E105", "Classroom",      60, true,  0, 0 },
-        { 7,  "Computer Lab",    "A103", "Computer Lab",  30, true,  0, 0 },
-        { 8,  "Conference Hall", "F105", "Unicorn Room",   45, true,  0, 0 },
-        { 9,  "Classroom",       "E113", "Classroom",      60, true,  0, 0 },
-        { 10, "Computer Lab",    "A207", "Computer Lab",  30, true,  0, 0 }
-    };
-
-    if (!initializedRooms) {
-        if (currentUser.dbConnected && roomListSvc != nullptr) {
-            LinkList<Room>& dbRooms = roomListSvc->getRooms();
-            int i = 0;
-            for (auto itr = dbRooms.begin(); itr != dbRooms.end() && i < ROOM_COUNT; ++itr, ++i) {
-                strncpy(rooms[i].code, itr->roomCode.c_str(), sizeof(rooms[i].code) - 1);
-                rooms[i].code[sizeof(rooms[i].code) - 1] = '\0';
-                strncpy(rooms[i].type, itr->roomType.c_str(), sizeof(rooms[i].type) - 1);
-                rooms[i].type[sizeof(rooms[i].type) - 1] = '\0';
-                rooms[i].capacity = itr->capacity;
-                strncpy(rooms[i].name, InferRoomNameFromCode(rooms[i].code, rooms[i].type), sizeof(rooms[i].name) - 1);
-                rooms[i].name[sizeof(rooms[i].name) - 1] = '\0';
-                rooms[i].isOccupied = false;
-            }
-        }
-        initializedRooms = true;
-    }
+    LinkList<Room>* dbRooms = currentUser.dbConnected && roomListSvc != nullptr
+        ? &roomListSvc->getRooms()
+        : nullptr;
+    const int roomCount = dbRooms != nullptr ? dbRooms->getSize() : 0;
+    static vector<bool> roomOccupied;
+    static vector<int> selectedDateIndices;
+    static vector<int> selectedSlotIndices;
+    roomOccupied.resize(roomCount, false);
+    selectedDateIndices.resize(roomCount, 0);
+    selectedSlotIndices.resize(roomCount, 0);
+    if (selectedCardIdx >= roomCount) selectedCardIdx = roomCount > 0 ? roomCount - 1 : 0;
 
     static LinkList<Reservation> offlineBookings;
     static int nextOfflineReservationId = -1;
@@ -452,7 +404,7 @@ AppScreen UpdateAndDrawDashboard(
     float contentHeight = 0.0f;
     if (currentTab == TAB_BOOK_ROOM) {
         const int numCols = 2;
-        const int numRows = (ROOM_COUNT + numCols - 1) / numCols;
+        const int numRows = (roomCount + numCols - 1) / numCols;
         contentHeight = (numRows > 0) ? (numRows * cardH + (numRows - 1) * gap) : 0.0f;
     } else {
         contentHeight = (bookingCount > 0) ? (bookingCount * 88.0f) : 60.0f;
@@ -477,11 +429,19 @@ AppScreen UpdateAndDrawDashboard(
 
     // --- TAB 1: ROOM + BOOKING GRID ---
     if (currentTab == TAB_BOOK_ROOM) {
-        if (!showStudentModal && IsKeyPressed(KEY_TAB)) {
-            selectedCardIdx = (selectedCardIdx + 1) % ROOM_COUNT;
+        if (!showStudentModal && roomCount > 0 && IsKeyPressed(KEY_TAB)) {
+            selectedCardIdx = (selectedCardIdx + 1) % roomCount;
         }
 
-        for (int idx = 0; idx < ROOM_COUNT; idx++) {
+        if (roomCount == 0) {
+            DrawTextEx(customFont, currentUser.dbConnected
+                ? "No rooms found in the database."
+                : "Connect to the database to load rooms.",
+                (Vector2){ 40, 220.0f - scrollY }, 16, 1, GRAY);
+        }
+
+        for (int idx = 0; idx < roomCount; idx++) {
+            Room& room = dbRooms->at(idx);
             int col = idx % 2;
             int row = idx / 2;
             float cardY = startY + row * (cardH + gap) - scrollY;
@@ -494,42 +454,40 @@ AppScreen UpdateAndDrawDashboard(
             DrawRectangleRec(card, WHITE);
             DrawRectangleLinesEx(card, (selectedCardIdx == idx) ? 2.5f : 1.5f, (selectedCardIdx == idx) ? BLUE : LIGHTGRAY);
 
-            DrawTextEx(customFont, TextFormat("%s - %s", rooms[idx].code, rooms[idx].name), (Vector2){ card.x + 16, card.y + 14 }, 16, 1, DARKBLUE);
+            DrawTextEx(customFont, TextFormat("Room %s", room.roomCode.c_str()), (Vector2){ card.x + 16, card.y + 14 }, 16, 1, DARKBLUE);
 
             Rectangle badge = { card.x + cardW - 108, card.y + 12, 92, 24 };
-            DrawRectangleRec(badge, rooms[idx].isOccupied ? (Color){ 254, 226, 226, 255 } : (Color){ 220, 252, 231, 255 });
-            DrawTextEx(customFont, rooms[idx].isOccupied ? "OCCUPIED" : "AVAILABLE",
+            DrawRectangleRec(badge, roomOccupied[idx] ? (Color){ 254, 226, 226, 255 } : (Color){ 220, 252, 231, 255 });
+            DrawTextEx(customFont, roomOccupied[idx] ? "OCCUPIED" : "AVAILABLE",
                        (Vector2){ badge.x + 10, badge.y + 5 }, 11, 1,
-                       rooms[idx].isOccupied ? RED : DARKGREEN);
+                       roomOccupied[idx] ? RED : DARKGREEN);
 
             Rectangle picBox = { card.x + 16, card.y + 48, 180, 105 };
-            int textureIdx = GetRoomTextureIndex(rooms[idx].type);
-            DrawRoomSchematic(textureIdx, picBox, roomTextures, customFont);
-            DrawTextEx(customFont, TextFormat("Capacity: %d Students", rooms[idx].capacity), (Vector2){ card.x + 16, card.y + 160 }, 13, 1, DARKGRAY);
-            DrawTextEx(customFont, TextFormat("Type: %s", rooms[idx].type), (Vector2){ card.x + 16, card.y + 180 }, 12, 1, GRAY);
+            DrawRoomSchematic(-1, picBox, roomTextures, customFont);
+            DrawTextEx(customFont, TextFormat("Capacity: %d Students", room.capacity), (Vector2){ card.x + 16, card.y + 160 }, 13, 1, DARKGRAY);
 
             float infoX = card.x + 210;
             DrawTextEx(customFont, "Booking Date:", (Vector2){ infoX, card.y + 46 }, 13, 1, DARKGRAY);
             Rectangle dateBtn = { infoX, card.y + 65, 220, 32 };
             DrawRectangleRec(dateBtn, LIGHTGRAY);
             DrawRectangleLines(dateBtn.x, dateBtn.y, dateBtn.width, dateBtn.height, GRAY);
-            DrawTextEx(customFont, TextFormat("%s [Cycle]", dates[rooms[idx].selectedDateIdx]), (Vector2){ dateBtn.x + 10, dateBtn.y + 8 }, 13, 1, BLACK);
+            DrawTextEx(customFont, TextFormat("%s [Cycle]", dates[selectedDateIndices[idx]]), (Vector2){ dateBtn.x + 10, dateBtn.y + 8 }, 13, 1, BLACK);
 
             if (!showStudentModal && insideView && CheckCollisionPointRec(scrolledMouse, dateBtn) && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
-                rooms[idx].selectedDateIdx = (rooms[idx].selectedDateIdx + 1) % DATE_COUNT;
+                selectedDateIndices[idx] = (selectedDateIndices[idx] + 1) % DATE_COUNT;
             }
 
             DrawTextEx(customFont, "Time Slot:", (Vector2){ infoX, card.y + 106 }, 13, 1, DARKGRAY);
             Rectangle slotBtn = { infoX, card.y + 125, 220, 32 };
             DrawRectangleRec(slotBtn, LIGHTGRAY);
             DrawRectangleLines(slotBtn.x, slotBtn.y, slotBtn.width, slotBtn.height, GRAY);
-            DrawTextEx(customFont, TextFormat("%s [Cycle]", slots[rooms[idx].selectedSlotIdx]), (Vector2){ slotBtn.x + 10, slotBtn.y + 8 }, 13, 1, BLACK);
+            DrawTextEx(customFont, TextFormat("%s [Cycle]", slots[selectedSlotIndices[idx]]), (Vector2){ slotBtn.x + 10, slotBtn.y + 8 }, 13, 1, BLACK);
 
             if (!showStudentModal && insideView && CheckCollisionPointRec(scrolledMouse, slotBtn) && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
-                rooms[idx].selectedSlotIdx = (rooms[idx].selectedSlotIdx + 1) % SLOT_COUNT;
+                selectedSlotIndices[idx] = (selectedSlotIndices[idx] + 1) % SLOT_COUNT;
             }
 
-            bool canBook = !rooms[idx].isOccupied;
+            bool canBook = !roomOccupied[idx];
             Rectangle bookDateBtn = { card.x + 16, card.y + cardH - 54, (cardW - 44) * 0.5f, 38 };
             Rectangle bookSlotBtn = { card.x + 16 + (cardW - 44) * 0.5f + 12, card.y + cardH - 54, (cardW - 44) * 0.5f, 38 };
 
@@ -636,9 +594,9 @@ AppScreen UpdateAndDrawDashboard(
                     } else {
                         booking.procedure = "Check out";
                     }
-                    for (int r = 0; r < ROOM_COUNT; r++) {
-                        if (strcmp(rooms[r].code, booking.roomCode.c_str()) == 0) {
-                            rooms[r].isOccupied = false;
+                    for (int r = 0; r < roomCount; r++) {
+                        if (dbRooms->at(r).roomCode == booking.roomCode) {
+                            roomOccupied[r] = false;
                         }
                     }
                     snprintf(statusBanner, sizeof(statusBanner), "Checked out of %s. Room is now available.", booking.roomCode.c_str());
@@ -663,8 +621,8 @@ AppScreen UpdateAndDrawDashboard(
                 } else {
                     booking.procedure = "Cancel";
                 }
-                for (int r = 0; r < ROOM_COUNT; r++) {
-                    if (strcmp(rooms[r].code, booking.roomCode.c_str()) == 0) rooms[r].isOccupied = false;
+                for (int r = 0; r < roomCount; r++) {
+                    if (dbRooms->at(r).roomCode == booking.roomCode) roomOccupied[r] = false;
                 }
                 snprintf(statusBanner, sizeof(statusBanner), "Cancelled booking for %s.", booking.roomCode.c_str());
                 rowY += 88.0f;
@@ -693,7 +651,7 @@ AppScreen UpdateAndDrawDashboard(
     }
 
     // --- STUDENT INFO MODAL OVERLAY ---
-    if (showStudentModal && pendingRoomIdx >= 0 && pendingRoomIdx < ROOM_COUNT) {
+    if (showStudentModal && pendingRoomIdx >= 0 && pendingRoomIdx < roomCount) {
         DrawRectangle(0, 0, screenWidth, screenHeight, (Color){ 0, 0, 0, 120 });
 
         Rectangle modal = { 260, 290, 480, 320 };
@@ -701,11 +659,11 @@ AppScreen UpdateAndDrawDashboard(
         DrawRectangleLinesEx(modal, 2.0f, DARKBLUE);
 
         const char* selectionSummary = (pendingMode == BookingMode::ByDate)
-            ? dates[rooms[pendingRoomIdx].selectedDateIdx]
-            : slots[rooms[pendingRoomIdx].selectedSlotIdx];
+            ? dates[selectedDateIndices[pendingRoomIdx]]
+            : slots[selectedSlotIndices[pendingRoomIdx]];
 
         DrawTextEx(customFont,
-                   TextFormat("Student Info - %s (%s)", rooms[pendingRoomIdx].code, selectionSummary),
+                   TextFormat("Student Info - %s (%s)", dbRooms->at(pendingRoomIdx).roomCode.c_str(), selectionSummary),
                    (Vector2){ modal.x + 24, modal.y + 20 }, 18, 1, DARKBLUE);
 
         Rectangle nameBox = { modal.x + 24, modal.y + 85, 432, 38 };
@@ -772,13 +730,13 @@ AppScreen UpdateAndDrawDashboard(
                 snprintf(statusBanner, sizeof(statusBanner), "Enter a student name and a valid Student ID.");
             } else {
                 Reservation newBooking;
-                const char* selectedDate = dates[rooms[pendingRoomIdx].selectedDateIdx];
+                const char* selectedDate = dates[selectedDateIndices[pendingRoomIdx]];
                 const char* selectedSlot = pendingMode == BookingMode::ByDate
                     ? "All Day"
-                    : slots[rooms[pendingRoomIdx].selectedSlotIdx];
+                    : slots[selectedSlotIndices[pendingRoomIdx]];
                 BuildDateTimeRange(selectedDate, selectedSlot, newBooking.startTime, newBooking.endTime);
                 newBooking.purpose = string("Campus Room Booking by ") + studentNameInput;
-                newBooking.roomCode = rooms[pendingRoomIdx].code;
+                newBooking.roomCode = dbRooms->at(pendingRoomIdx).roomCode;
                 newBooking.studentId = studentId;
 
                 if (currentUser.dbConnected && bookingSvc != nullptr) {
@@ -798,9 +756,9 @@ AppScreen UpdateAndDrawDashboard(
                 }
 
                 if (currentUser.studentId == 0) currentUser.studentId = studentId;
-                rooms[pendingRoomIdx].isOccupied = true;
+                roomOccupied[pendingRoomIdx] = true;
                 snprintf(statusBanner, sizeof(statusBanner), "Booked %s (%s) for %s!",
-                         rooms[pendingRoomIdx].code, selectionSummary, studentNameInput);
+                         dbRooms->at(pendingRoomIdx).roomCode.c_str(), selectionSummary, studentNameInput);
 
                 showStudentModal = false;
                 pendingRoomIdx = -1;
@@ -852,11 +810,11 @@ int main() {
 
     try {
         map<string, string> env = load_env(".env");
-        string host = env.count("DB_HOST") ? env["DB_HOST"] : "127.0.0.1";
-        string user = env.count("DB_USER") ? env["DB_USER"] : "root";
-        string pass = env.count("DB_PASS") ? env["DB_PASS"] : "";
-        string name = env.count("DB_NAME") ? env["DB_NAME"] : "campus_booking";
-        int port    = env.count("DB_PORT") ? stoi(env["DB_PORT"]) : 3306;
+        string host = env["HOST"];
+        string user = env["USER"];
+        string pass = env["PASSWORD"];
+        string name = env["DB"];
+        int port = stoi(env["PORT"]);
 
         dbPtr = new Database(host.c_str(), user.c_str(), pass.c_str(), name.c_str(), port);
         loginPtr = new LoginAccount(*dbPtr);
