@@ -10,8 +10,11 @@ private:
     LinkList<Room> r;
 public:
     RoomList(Database& db): db(db){
-        string sql = "SELECT room_code, capacity FROM Room;";
+        string sql = "SELECT r.room_code, r.capacity, rt.room_type FROM Room r JOIN room_type rt ON r.type_id = rt.type_id;";
         r = db.runQuery<Room>(sql);
+    }
+    LinkList<Room>& getRooms(){
+        return r;
     }
     void displayAllRoom(){
         r.display();

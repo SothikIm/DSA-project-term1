@@ -14,7 +14,7 @@ private:
     Database& db;
     LinkList<Reservation> existBooking;
 
-    bool isConflictTime(DateTime startA, DateTime endA, DateTime startB, DateTime endB){
+    bool isConflictTime(const DateTime& startA, const DateTime& endA, const DateTime& startB, const DateTime& endB) const {
         return (startA < endB) && (endA > startB);
     }
 
@@ -27,6 +27,8 @@ private:
             throw runtime_error("Invalid reservation: event must hold in working hour.\n");
 
         for(const Reservation& booking: existBooking){
+            if(newBooking.id != 0 && booking.id == newBooking.id)
+                continue;
             if(booking.roomCode != newBooking.roomCode)
                 continue;
             if(!booking.startTime.isSameDay(newBooking.startTime))
@@ -62,7 +64,12 @@ public:
         existBooking = db.runQuery<Reservation>(sql);
     }
 
+    LinkList<Reservation>& getBookings(){
+        return existBooking;
+    }
+
     void addBooking(Reservation& newBooking){
+        newBooking.id = 0;
         if(hasConflictRoom(newBooking))
             throw runtime_error("Conflict detected! Room already book.\n");
         string sql = "INSERT INTO Reservation (start_time, end_time, purpose, room_code, student_id) VALUES ('" +
@@ -124,8 +131,8 @@ public:
                 itr->procedure = newStatusName;
                 return;
             }
-            throw runtime_error("Reservation not found.\n");
         }
+        throw runtime_error("Reservation not found.\n");
     }
 
     void delayBooking(int bookingId, const DateTime& newStartTime, const DateTime& newEndTime){

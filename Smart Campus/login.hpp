@@ -3,6 +3,7 @@
 
 #include<iostream>
 #include<string>
+#include<stdexcept>
 #include "database.hpp"
 #include "linked_list.hpp"
 #include "struct.hpp"
@@ -37,6 +38,15 @@ public:
             }
         }
         return false;
+    }
+
+    int getStudentId(const string& email){
+        for(auto itr = acc.begin(); itr != acc.end(); ++itr){
+            if(itr->email == email){
+                return itr->studentId;
+            }
+        }
+        throw runtime_error("Student account not found.");
     }
 
     void displayAllAccount(){

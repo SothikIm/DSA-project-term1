@@ -1,0 +1,45 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Build Smart Campus GUI",
+      "type": "process",
+      "command": "C:/msys64/ucrt64/bin/g++.exe",
+      "args": [
+        "-std=c++17",
+        "main.cpp",
+        "-o",
+        "Smart Campus GUI.exe",
+        "-IC:/msys64/ucrt64/include",
+        "-IC:/msys64/ucrt64/include/mariadb",
+        "-LC:/msys64/ucrt64/lib",
+        "-LC:/msys64/ucrt64/lib/mariadb",
+        "-lraylib",
+        "-lopengl32",
+        "-lgdi32",
+        "-lwinmm",
+        "-lmariadb"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}/Smart Campus"
+      },
+      "problemMatcher": [
+        "$gcc"
+      ]
+    },
+    {
+      "label": "Run Smart Campus GUI",
+      "type": "process",
+      "command": "${workspaceFolder}/Smart Campus/Smart Campus GUI.exe",
+      "options": {
+        "cwd": "${workspaceFolder}/Smart Campus",
+        "env": {
+          "PATH": "C:/msys64/ucrt64/bin;${env:PATH}"
+        }
+      },
+      "dependsOn": "Build Smart Campus GUI",
+      "dependsOrder": "sequence",
+      "problemMatcher": []
+    }
+  ]
+}

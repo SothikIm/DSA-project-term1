@@ -1,8 +1,5 @@
 #include <raylib.h>
 
-#define RAYGUI_IMPLEMENTATION
-#include <raygui.h>
-
 #include <cstring>
 #include <cstdio>
 #include <cstdlib>
@@ -17,859 +14,18 @@
 #include <map>
 #include <stdexcept>
 #include <type_traits>
+#include <vector>
 #include <mariadb/mysql.h>
 
 using namespace std;
 
-// ==========================================
-// 1. LOAD_ENV
-// ==========================================
-string trim(string str) {
-    size_t first = str.find_first_not_of(" \t\r\n\"'");
-    if (first == string::npos) return "";
-    size_t last = str.find_last_not_of(" \t\r\n\"'");
-    return str.substr(first, (last - first + 1));
-}
-
-map<string, string> load_env(const string& filepath = ".env") {
-    map<string, string> env;
-    ifstream ifs(filepath);
-    if (!ifs.is_open()) {
-        throw runtime_error("Cannot find a file.\n");
-    }
-    string line;
-    while (getline(ifs >> ws, line)) {
-        string trimmed_line = trim(line);
-        if (trimmed_line.empty() || trimmed_line[0] == '#') continue;
-        size_t eq_pos = line.find('=');
-        if (eq_pos != string::npos) {
-            string key = trim(line.substr(0, eq_pos));
-            string value = trim(line.substr(eq_pos + 1));
-            env[key] = value;
-        }
-    }
-    return env;
-}
-
-// ==========================================
-// 2. LINKED LIST
-// ==========================================
-template <typename T>
-class LinkList {
-private:
-    struct Node {
-        T data;
-        Node* next;
-        Node(const T& d) : data(d), next(nullptr) {}
-    };
-
-    int size;
-    Node* head;
-    Node* tail;
-
-public:
-    LinkList(const T& d) : size(1), head(new Node(d)), tail(head) {}
-
-    LinkList() : size(0), head(nullptr), tail(nullptr) {}
-
-    LinkList(const T* arr, const int arrSize) : size(arrSize) {
-        if (arrSize <= 0 || !arr) {
-            head = nullptr;
-            tail = nullptr;
-            size = 0;
-            return;
-        }
-
-        head = new Node(arr[0]);
-        tail = head;
-        for (int i = 1; i < arrSize; i++) {
-            Node* t = new Node(arr[i]);
-            tail->next = t;
-            tail = t;
-        }
-    }
-
-    LinkList(const LinkList& other) : size(0), head(nullptr), tail(nullptr) {
-        Node* cur = other.head;
-        while (cur) {
-            pushBack(cur->data);
-            cur = cur->next;
-        }
-    }
-
-    LinkList(LinkList&& other) noexcept : size(other.size), head(other.head), tail(other.tail) {
-        other.head = nullptr;
-        other.tail = nullptr;
-        other.size = 0;
-    }
-
-    LinkList& operator=(const LinkList& other) {
-        if (this != &other) {
-            clear();
-            Node* cur = other.head;
-            while (cur) {
-                pushBack(cur->data);
-                cur = cur->next;
-            }
-        }
-        return *this;
-    }
-
-    LinkList& operator=(LinkList&& other) noexcept {
-        if (this != &other) {
-            clear();
-            head = other.head;
-            tail = other.tail;
-            size = other.size;
-
-            other.head = nullptr;
-            other.tail = nullptr;
-            other.size = 0;
-        }
-        return *this;
-    }
-
-    int getSize() const {
-        return size;
-    }
-
-    void display() const {
-        if (isEmpty()) {
-            cout << "The list is empty" << endl;
-            return;
-        }
-        cout << "[";
-        for (Node* p = head; p != nullptr; p = p->next) {
-            if (p != head) {
-                cout << ", " << endl;
-            }
-            cout << p->data;
-        }
-        cout << "]" << endl;
-    }
-
-    void pushBack(const T& val) {
-        Node* t = new Node(val);
-        if (!head) {
-            head = t;
-            tail = head;
-        } else {
-            tail->next = t;
-            tail = t;
-        }
-        size++;
-    }
-
-    void pushFront(const T& val) {
-        Node* t = new Node(val);
-        t->next = head;
-        head = t;
-        if (!tail)
-            tail = t;
-        size++;
-    }
-
-    void insert(const T& val, const int& index) {
-        try {
-            if (index > size || index < 0)
-                throw invalid_argument("IndexError");
-            else if (index == 0) {
-                pushFront(val);
-                return;
-            } else if (index == size) {
-                pushBack(val);
-                return;
-            }
-            Node* p = head;
-            for (int pos = 0; pos < index - 1; pos++) {
-                p = p->next;
-            }
-            Node* t = new Node(val);
-            t->next = p->next;
-            p->next = t;
-            size++;
-        } catch (invalid_argument& e) {
-            cerr << e.what() << endl;
-        }
-    }
-
-    bool find(const T& key) const {
-        for (Node* i = head; i != nullptr; i = i->next) {
-            if (i->data == key)
-                return true;
-        }
-        return false;
-    }
-
-    bool isEmpty() const {
-        return !head;
-    }
-
-    void sort() {
-        if (!head || !head->next)
-            return;
-        bool swapped;
-
-        do {
-            swapped = false;
-            Node* cur = head;
-            Node* prev = nullptr;
-            while (cur->next) {
-                Node* next = cur->next;
-                if (cur->data > next->data) {
-                    cur->next = next->next;
-                    next->next = cur;
-                    if (prev == nullptr)
-                        head = next;
-                    else
-                        prev->next = next;
-                    prev = next;
-                    swapped = true;
-                } else {
-                    prev = cur;
-                    cur = cur->next;
-                }
-            }
-        } while (swapped);
-    }
-
-    void pop(const T& key) {
-        if (!head) {
-            cout << "The list is empty" << endl;
-            return;
-        } else if (key == head->data) {
-            Node* p = head->next;
-            delete head;
-            head = p;
-            if (!head)
-                tail = nullptr;
-            cout << "Delete successfully" << endl;
-            size--;
-        } else {
-            bool found = false;
-            Node* cur = head->next;
-            Node* prev = head;
-            while (cur != nullptr) {
-                if (key == cur->data) {
-                    if (cur == tail)
-                        tail = prev;
-                    prev->next = cur->next;
-                    delete cur;
-                    found = true;
-                    size--;
-                    break;
-                } else {
-                    prev = cur;
-                    cur = cur->next;
-                }
-            }
-            if (!found)
-                cout << "Element not found" << endl;
-        }
-    }
-
-    void pop_at(const int& index) {
-        if (index >= size || index < 0)
-            return;
-        Node* cur = head;
-        Node* prev = nullptr;
-        for (int i = 0; i < index; i++) {
-            prev = cur;
-            cur = cur->next;
-        }
-
-        if (prev) {
-            prev->next = cur->next;
-        } else {
-            head = cur->next;
-        }
-
-        if (cur == tail)
-            tail = prev;
-        delete cur;
-        size--;
-    }
-
-    T& at(const int& index) {
-        if (index >= size || index < 0) {
-            throw out_of_range("Index out of range");
-        }
-        Node* cur = head;
-        for (int i = 0; i < index; i++) {
-            cur = cur->next;
-        }
-        return cur->data;
-    }
-
-    void clear() {
-        Node* cur = head;
-        while (cur) {
-            Node* next = cur->next;
-            delete cur;
-            cur = next;
-        }
-        head = nullptr;
-        tail = nullptr;
-        size = 0;
-    }
-
-    class Iterator {
-    private:
-        Node* current;
-    public:
-        Iterator(Node* node = nullptr) : current(node) {}
-
-        T& operator*() const {
-            return current->data;
-        }
-
-        Iterator& operator++() {
-            if (current) current = current->next;
-            return *this;
-        }
-
-        T* operator->() const {
-            return &(current->data);
-        }
-
-        bool operator!=(const Iterator& other) const {
-            return current != other.current;
-        }
-
-        bool operator==(const Iterator& other) const {
-            return current == other.current;
-        }
-    };
-
-    Iterator begin() {
-        return Iterator(head);
-    }
-
-    Iterator end() {
-        return Iterator(nullptr);
-    }
-
-    Iterator begin() const {
-        return Iterator(head);
-    }
-
-    Iterator end() const {
-        return Iterator(nullptr);
-    }
-
-    ~LinkList() {
-        clear();
-    }
-
-    void update(const T& old_data, const T& new_data) {
-        Node* cur = head;
-        while (cur != nullptr) {
-            if (cur->data == old_data) {
-                cur->data = new_data;
-                return;
-            }
-            cur = cur->next;
-        }
-        cout << "The old data does not exist" << endl;
-    }
-};
-
-// ==========================================
-// 3. DOMAIN STRUCTS
-// ==========================================
-enum ProcedureStatus {
-    Created = 1, CheckIn, CheckOut, Cancel, Delay
-};
-
-struct Account {
-    int studentId = 0;
-    string name;
-    string email;
-    string password;
-
-    Account() = default;
-    Account(int id, string name, string email, string password)
-        : studentId(id), name(std::move(name)), email(std::move(email)), password(std::move(password)) {}
-
-    Account(MYSQL_ROW row) {
-        studentId = row[0] ? stoi(row[0]) : 0;
-        name = row[1] ? string(row[1]) : "";
-        email = row[2] ? string(row[2]) : "";
-        password = row[3] ? string(row[3]) : "";
-    }
-
-    friend ostream& operator<<(ostream& os, const Account& acc) {
-        os << "{" << acc.studentId << " " << acc.name << ", " << acc.email << "}";
-        return os;
-    }
-};
-
-struct Building {
-    int id = 0;
-    string name;
-
-    Building() = default;
-    Building(int id, string name) : id(id), name(std::move(name)) {}
-
-    Building(MYSQL_ROW row) {
-        id = (row[0] ? stoi(row[0]) : 0);
-        name = (row[1] ? row[1] : "");
-    }
-
-    friend ostream& operator<<(ostream& os, const Building& b) {
-        os << "{" << b.id << ", " << b.name << "}";
-        return os;
-    }
-};
-
-struct DateTime {
-    int year = 2026;
-    int month = 1;   // 1 - 12
-    int day = 1;     // 1 - 31
-    int hour = 0;    // 0 - 23
-    int minute = 0;  // 0 - 59
-    int second = 0;
-
-    bool isSameDay(const DateTime& other) const {
-        return year == other.year && month == other.month && day == other.day;
-    }
-
-    DateTime() = default;
-
-    DateTime(const char* str) {
-        if (str && str[0] != '\0') {
-            char dash1, dash2, colon1, colon2;
-            stringstream ss(str);
-            ss >> year >> dash1 >> month >> dash2 >> day
-               >> hour >> colon1 >> minute >> colon2 >> second;
-        }
-    }
-
-    DateTime(int y, int m, int d, int h, int min, int sec)
-        : year(y), month(m), day(d), hour(h), minute(min), second(sec) {}
-
-    DateTime& operator=(const char* str) {
-        if (str && str[0] != '\0') {
-            char dash1, dash2, colon1, colon2;
-            stringstream ss(str);
-            ss >> year >> dash1 >> month >> dash2 >> day
-               >> hour >> colon1 >> minute >> colon2 >> second;
-        }
-        return *this;
-    }
-
-    auto toTuple() const {
-        return tie(year, month, day, hour, minute, second);
-    }
-
-    bool operator<(const DateTime& other) const { return toTuple() < other.toTuple(); }
-    bool operator<=(const DateTime& other) const { return toTuple() <= other.toTuple(); }
-    bool operator==(const DateTime& other) const { return toTuple() == other.toTuple(); }
-    bool operator>(const DateTime& other) const { return toTuple() > other.toTuple(); }
-    bool operator>=(const DateTime& other) const { return toTuple() >= other.toTuple(); }
-
-    void printDateTime() const {
-        cout << year << "-"
-             << setfill('0') << setw(2) << month << "-"
-             << setfill('0') << setw(2) << day << " "
-             << setfill('0') << setw(2) << hour << ":"
-             << setfill('0') << setw(2) << minute << ":"
-             << setfill('0') << setw(2) << second << endl;
-    }
-
-    friend ostream& operator<<(ostream& os, const DateTime& dt) {
-        os << dt.year << "-"
-           << setfill('0') << setw(2) << dt.month << "-"
-           << setfill('0') << setw(2) << dt.day << " "
-           << setfill('0') << setw(2) << dt.hour << ":"
-           << setfill('0') << setw(2) << dt.minute << ":"
-           << setfill('0') << setw(2) << dt.second;
-        return os;
-    }
-
-    friend istream& operator>>(istream& is, DateTime& dt) {
-        cout << "Enter Year Month Day Hour Minute Second: ";
-        is >> dt.year >> dt.month >> dt.day >> dt.hour >> dt.minute >> dt.second;
-        return is;
-    }
-
-    string toMysqlString() const {
-        ostringstream oss;
-        oss << setfill('0')
-            << setw(4) << year << "-"
-            << setw(2) << month << "-"
-            << setw(2) << day << " "
-            << setw(2) << hour << ":"
-            << setw(2) << minute << ":"
-            << setw(2) << second;
-        return oss.str();
-    }
-
-    static DateTime now() {
-        time_t t = time(nullptr);
-        tm* lt = localtime(&t);
-        return DateTime(
-            lt->tm_year + 1900,
-            lt->tm_mon + 1,
-            lt->tm_mday,
-            lt->tm_hour,
-            lt->tm_min,
-            lt->tm_sec
-        );
-    }
-};
-
-struct Reservation {
-    int id = 0;
-    DateTime startTime;
-    DateTime endTime;
-    string purpose;
-    DateTime createAt;
-    string roomCode;
-    int studentId = 0;
-    string procedure;
-
-    Reservation() = default;
-
-    Reservation(MYSQL_ROW row) {
-        id = (row[0] ? stoi(row[0]) : 0);
-        startTime = row[1] ? row[1] : "";
-        endTime = row[2] ? row[2] : "";
-        purpose = row[3] ? row[3] : "";
-        createAt = row[4] ? row[4] : "";
-        roomCode = row[5] ? row[5] : "";
-        studentId = row[6] ? stoi(row[6]) : 0;
-        procedure = row[7] ? row[7] : "Created";
-    }
-
-    bool isWorkingHour() const {
-        bool afterStart = (startTime.hour >= 8);
-        bool beforeEnd = (endTime.hour < 17) || (endTime.hour == 17 && endTime.minute == 0);
-        return afterStart && beforeEnd;
-    }
-
-    friend ostream& operator<<(ostream& os, const Reservation& res) {
-        os << "{ " << res.id << ", " << res.startTime << ", " << res.endTime
-           << ", " << res.purpose << ", " << res.createAt << ", " << res.roomCode
-           << ", " << res.studentId << ", " << res.procedure << "}\n";
-        return os;
-    }
-
-    friend istream& operator>>(istream& is, Reservation& res) {
-        cout << "Enter start time: ";
-        is >> res.startTime;
-        cout << "Enter end time: ";
-        is >> res.endTime;
-        cout << "Enter purpose: ";
-        getline(is >> ws, res.purpose);
-        cout << "Enter room code or name: ";
-        is >> res.roomCode;
-        cout << "Enter your id: ";
-        is >> res.studentId;
-        return is;
-    }
-
-    bool operator==(const Reservation& other) const {
-        return this->id == other.id;
-    }
-};
-
-struct Room {
-    string roomCode;
-    int capacity = 0;
-
-    Room() = default;
-
-    Room(MYSQL_ROW row) {
-        roomCode = row[0] ? row[0] : "Unknown";
-        capacity = row[1] ? stoi(row[1]) : 0;
-    }
-
-    friend ostream& operator<<(ostream& os, const Room& r) {
-        os << "{ " << r.roomCode << ", " << r.capacity << "}\n";
-        return os;
-    }
-};
-
-// ==========================================
-// 4. DATABASE
-// ==========================================
-class Database {
-private:
-    MYSQL* con = nullptr;
-
-public:
-    Database(const char* host, const char* user, const char* password, const char* db, int port) {
-        con = mysql_init(nullptr);
-        if (!con) {
-            throw runtime_error("mysql_init failed()");
-        }
-        if (!mysql_real_connect(con, host, user, password, db, port, nullptr, 0)) {
-            string errMsg = mysql_error(con);
-            mysql_close(con);
-            con = nullptr;
-            throw runtime_error(errMsg);
-        }
-    }
-
-    ~Database() {
-        if (con) {
-            mysql_close(con);
-            con = nullptr;
-        }
-    }
-
-    void execute(const string& query) {
-        if (mysql_query(con, query.c_str()))
-            throw runtime_error(mysql_error(con));
-    }
-
-    my_ulonglong insert(const string& query) {
-        if (mysql_query(con, query.c_str()))
-            throw runtime_error(mysql_error(con));
-        return mysql_insert_id(con);
-    }
-
-    template <typename T>
-    LinkList<T> runQuery(const string& query) {
-        if (mysql_query(con, query.c_str()))
-            throw runtime_error(mysql_error(con));
-        MYSQL_RES* res = mysql_store_result(con);
-        if (!res) {
-            if (mysql_field_count(con) == 0) {
-                return LinkList<T>();
-            }
-            throw runtime_error(mysql_error(con));
-        }
-        LinkList<T> result;
-        MYSQL_ROW row;
-        int size = mysql_num_fields(res);
-        while ((row = mysql_fetch_row(res))) {
-            if constexpr (is_same_v<T, string>) {
-                for (int i = 0; i < size; i++) {
-                    result.pushBack(row[i] ? string(row[i]) : "");
-                }
-            } else {
-                result.pushBack(T(row));
-            }
-        }
-        mysql_free_result(res);
-        return result;
-    }
-};
-
-// ==========================================
-// 5. LOGIN SERVICE
-// ==========================================
-class LoginAccount {
-private:
-    Database& db;
-    LinkList<Account> acc;
-
-public:
-    LoginAccount(Database& db) : db(db) {
-        string query = "SELECT s.student_id,"
-                       "CONCAT(s.f_name, ' ', s.l_name) AS student_name, "
-                       "s.email, "
-                       "a.`password` "
-                       "FROM `Account` a JOIN Student s ON a.student_id = s.student_id;";
-        acc = db.runQuery<Account>(query);
-    }
-
-    bool login(const string& email, const string& password) {
-        for (auto itr = acc.begin(); itr != acc.end(); ++itr) {
-            if (itr->email == email && itr->password == password) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    void displayAllAccount() const {
-        acc.display();
-    }
-};
-
-// ==========================================
-// 6. ROOM SERVICE
-// ==========================================
-class RoomList {
-private:
-    Database& db;
-    LinkList<Room> r;
-
-public:
-    RoomList(Database& db) : db(db) {
-        string sql = "SELECT room_code, capacity FROM Room;";
-        r = db.runQuery<Room>(sql);
-    }
-
-    LinkList<Room>& getRooms() {
-        return r;
-    }
-
-    const LinkList<Room>& getRooms() const {
-        return r;
-    }
-
-    void displayAllRoom() const {
-        r.display();
-    }
-};
-
-// ==========================================
-// 7. BOOKING SERVICE
-// ==========================================
-class Booking {
-private:
-    Database& db;
-    LinkList<Reservation> existBooking;
-
-    bool isConflictTime(DateTime startA, DateTime endA, DateTime startB, DateTime endB) const {
-        return (startA < endB) && (endA > startB);
-    }
-
-    bool hasConflictRoom(const Reservation& newBooking) const {
-        if (newBooking.startTime >= newBooking.endTime) {
-            throw runtime_error("Invalid reservation: end time must be after start time.\n");
-        }
-
-        if (!newBooking.isWorkingHour())
-            throw runtime_error("Invalid reservation: event must hold in working hour.\n");
-
-        for (const Reservation& booking : existBooking) {
-            if (booking.roomCode != newBooking.roomCode)
-                continue;
-            if (!booking.startTime.isSameDay(newBooking.startTime))
-                continue;
-            if (isConflictTime(booking.startTime, booking.endTime, newBooking.startTime, newBooking.endTime)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-public:
-    Booking(Database& db) : db(db) {
-        string sql = R"(
-            WITH RankedProcedure AS (
-                SELECT
-                    p.*,
-                    ROW_NUMBER() OVER (
-                        PARTITION BY p.reservation_id
-                        ORDER BY p.procedure_time DESC, p.procedure_status_id DESC
-                    ) AS rn
-                FROM `Procedure` p
-            )
-            SELECT
-                r.*,
-                ps.procedure_status AS last_procedure
-            FROM Reservation r
-            LEFT JOIN RankedProcedure rp
-                ON r.reservation_id = rp.reservation_id
-                AND rp.rn = 1
-            LEFT JOIN Procedure_status ps
-                ON rp.procedure_status_id = ps.procedure_status_id;
-        )";
-        existBooking = db.runQuery<Reservation>(sql);
-    }
-
-    void addBooking(Reservation& newBooking) {
-        if (hasConflictRoom(newBooking))
-            throw runtime_error("Conflict detected! Room already booked.\n");
-        string sql = "INSERT INTO Reservation (start_time, end_time, purpose, room_code, student_id) VALUES ('" +
-                     newBooking.startTime.toMysqlString() + "', '" +
-                     newBooking.endTime.toMysqlString() + "', '" +
-                     newBooking.purpose + "', '" +
-                     newBooking.roomCode + "', " +
-                     to_string(newBooking.studentId) + ");";
-        newBooking.id = static_cast<int>(db.insert(sql));
-        newBooking.createAt = DateTime::now();
-        sql = "INSERT INTO `Procedure` (procedure_time, reservation_id, procedure_status_id) VALUES"
-              "(NOW(), LAST_INSERT_ID(), 1);";
-        db.insert(sql);
-        newBooking.procedure = "Created";
-        existBooking.pushBack(newBooking);
-    }
-
-    void updateBookingStatus(int bookingId, ProcedureStatus newStatus) {
-        int statusId = static_cast<int>(newStatus);
-        string newStatusName;
-
-        switch (newStatus) {
-            case ProcedureStatus::CheckIn:  newStatusName = "Check in";  break;
-            case ProcedureStatus::CheckOut: newStatusName = "Check out"; break;
-            case ProcedureStatus::Cancel:   newStatusName = "Cancel";    break;
-            case ProcedureStatus::Delay:    throw runtime_error("This function doesn't work with Delay.\n");
-            default:                        throw invalid_argument("Invalid status code.");
-        }
-
-        for (auto itr = existBooking.begin(); itr != existBooking.end(); ++itr) {
-            if (bookingId == itr->id) {
-                if (itr->procedure == newStatusName) {
-                    throw runtime_error("Reservation is already " + itr->procedure + ".");
-                }
-
-                if (itr->procedure == "Cancel" || itr->procedure == "Check out") {
-                    throw runtime_error("Cannot update: Reservation is already finalized (" + itr->procedure + ").");
-                }
-
-                if (newStatus == ProcedureStatus::CheckOut) {
-                    if (itr->procedure != "Check in") {
-                        throw runtime_error("Cannot Check out: Reservation must be checked in first (Current status: " + itr->procedure + ").");
-                    }
-                } else {
-                    if (itr->procedure != "Created" && itr->procedure != "Delay") {
-                        throw runtime_error("Cannot change to " + newStatusName + " from current status: " + itr->procedure + ".");
-                    }
-                }
-
-                string sql = "INSERT INTO `Procedure` (reservation_id, procedure_status_id) VALUES (" +
-                             to_string(itr->id) + ", " + to_string(statusId) + ");";
-                db.execute(sql);
-                itr->procedure = newStatusName;
-                return;
-            }
-        }
-
-        throw runtime_error("Reservation not found.\n");
-    }
-
-    void delayBooking(int bookingId, const DateTime& newStartTime, const DateTime& newEndTime) {
-        for (auto itr = existBooking.begin(); itr != existBooking.end(); ++itr) {
-            if (bookingId == itr->id) {
-                if (itr->procedure != "Created" && itr->procedure != "Delay") {
-                    throw runtime_error("Cannot delay: Reservation is currently: " + itr->procedure + ".");
-                }
-                Reservation updated = *itr;
-                updated.startTime = newStartTime;
-                updated.endTime = newEndTime;
-                if (hasConflictRoom(updated))
-                    throw runtime_error("Conflict detected! Room is not available at the new time.");
-                string updateSql = "UPDATE Reservation SET start_time = '" + newStartTime.toMysqlString() +
-                                   "', end_time = '" + newEndTime.toMysqlString() +
-                                   "' WHERE reservation_id = " + to_string(bookingId) + ";";
-                db.execute(updateSql);
-                string proSql = "INSERT INTO `Procedure` (reservation_id, procedure_status_id) VALUES (" + to_string(bookingId) + ", 5);";
-                db.execute(proSql);
-                itr->startTime = newStartTime;
-                itr->endTime = newEndTime;
-                itr->procedure = "Delay";
-                return;
-            }
-        }
-        throw runtime_error("Reservation not found.");
-    }
-
-    LinkList<string> viewPopularRoom(int numberOfRoom = 5) {
-        string query = "SELECT r.room_code FROM Room r JOIN Reservation res ON r.room_code = res.room_code GROUP BY res.room_code LIMIT " + to_string(numberOfRoom);
-        return db.runQuery<string>(query);
-    }
-
-    void display() const {
-        existBooking.display();
-    }
-};
+#include "load_env.hpp"
+#include "linked_list.hpp"
+#include "struct.hpp"
+#include "database.hpp"
+#include "login.hpp"
+#include "room.hpp"
+#include "booking.hpp"
 
 // ==========================================
 // 8. RAYLIB UI LAYER
@@ -898,13 +54,6 @@ enum StudentInputField {
 
 namespace CampusUI {
 
-enum class RoomType {
-    Hall = 0,
-    Theory,
-    Lab,
-    Count
-};
-
 enum class BookingMode {
     ByDate = 0,
     BySlot
@@ -914,11 +63,12 @@ struct UserSession {
     char email[64];
     bool isLoggedIn;
     bool dbConnected;
+    int studentId;
 };
 
 struct RoomCardData {
     int id;
-    RoomType type;
+    char type[32];
     char code[16];
     char name[32];
     int capacity;
@@ -927,52 +77,37 @@ struct RoomCardData {
     int selectedSlotIdx;
 };
 
-struct BookingRowData {
-    bool active;
-    int dbReservationId;
-    char roomCode[16];
-    char roomName[32];
-    char date[16];
-    char timeSlot[20];
-    char studentName[64];
-    char studentId[32];
-    int status; // 0 = RESERVED, 1 = CHECKED IN
-};
-
-constexpr int ROOM_TYPE_COUNT = static_cast<int>(RoomType::Count);
+constexpr int ROOM_TEXTURE_COUNT = 3;
 constexpr int ROOM_COUNT = 10;
 
-const char* GetRoomImagePath(RoomType type) {
-    if (type == RoomType::Hall) return "Hall.png";
-    if (type == RoomType::Theory) return "Theory.png";
-    if (type == RoomType::Lab) return "Lab.png";
+const char* GetRoomImagePath(int textureIndex) {
+    if (textureIndex == 0) return "Hall.png";
+    if (textureIndex == 1) return "Lab.png";
+    if (textureIndex == 2) return "Theory.png";
     return "";
 }
 
-RoomType InferRoomTypeFromCode(const char* code) {
-    if (code == nullptr || code[0] == '\0') return RoomType::Theory;
-    if (code[0] == 'F') return RoomType::Hall;
-    if (code[0] == 'E') return RoomType::Theory;
-    if (code[0] == 'A') return RoomType::Lab;
-    return RoomType::Theory;
+int GetRoomTextureIndex(const char* roomType) {
+    if (strcmp(roomType, "Conference Hall") == 0) return 0;
+    if (strcmp(roomType, "Computer Lab") == 0) return 1;
+    if (strcmp(roomType, "Classroom") == 0) return 2;
+    return -1;
 }
 
-const char* InferRoomNameFromCode(const char* code, RoomType type) {
+const char* InferRoomNameFromCode(const char* code, const char* roomType) {
     if (code != nullptr) {
         if (strcmp(code, "F101") == 0) return "Cosmo Hall";
         if (strcmp(code, "F202") == 0) return "Jupiter Room";
         if (strcmp(code, "F105") == 0) return "Unicorn Room";
     }
-    if (type == RoomType::Hall) return "Hall Space";
-    if (type == RoomType::Lab)  return "Lab Class";
-    return "Theory Class";
+    return roomType != nullptr && roomType[0] != '\0' ? roomType : "Room";
 }
 
-void DrawRoomSchematic(int textureIndex, Rectangle box, const Texture2D roomTextures[ROOM_TYPE_COUNT], Font customFont) {
+void DrawRoomSchematic(int textureIndex, Rectangle box, const Texture2D roomTextures[ROOM_TEXTURE_COUNT], Font customFont) {
     DrawRectangleRec(box, (Color){ 238, 242, 247, 255 });
     DrawRectangleLinesEx(box, 1.5f, (Color){ 185, 195, 210, 255 });
 
-    if (textureIndex >= 0 && textureIndex < ROOM_TYPE_COUNT && roomTextures[textureIndex].id > 0) {
+    if (textureIndex >= 0 && textureIndex < ROOM_TEXTURE_COUNT && roomTextures[textureIndex].id > 0) {
         Texture2D tex = roomTextures[textureIndex];
 
         float scaleX = box.width / (float)tex.width;
@@ -1074,10 +209,14 @@ AppScreen UpdateAndDrawLoginScreen(Font customFont, UserSession &outUser, Textur
         if (outUser.dbConnected && loginSvc != nullptr) {
             try {
                 authenticated = loginSvc->login(string(emailText), string(passwordText));
+                if (authenticated) {
+                    outUser.studentId = loginSvc->getStudentId(string(emailText));
+                }
                 if (!authenticated) {
                     snprintf(loginError, sizeof(loginError), "Invalid campus email or password.");
                 }
             } catch (const exception& ex) {
+                authenticated = false;
                 snprintf(loginError, sizeof(loginError), "Login error: %s", ex.what());
             }
         } else {
@@ -1087,6 +226,9 @@ AppScreen UpdateAndDrawLoginScreen(Font customFont, UserSession &outUser, Textur
         if (authenticated) {
             loginError[0] = '\0';
             strcpy(outUser.email, emailText);
+            if (!outUser.dbConnected || loginSvc == nullptr) {
+                outUser.studentId = 0;
+            }
             outUser.isLoggedIn = true;
             return SCREEN_DASHBOARD;
         }
@@ -1122,7 +264,7 @@ AppScreen UpdateAndDrawLoginScreen(Font customFont, UserSession &outUser, Textur
     DrawRectangleLinesEx(passwordBoxBounds, 2, (activeBox == BOX_PASSWORD) ? BLUE : GRAY);
 
     if (passwordLetterCount == 0 && activeBox != BOX_PASSWORD) {
-        DrawTextEx(customFont, "••••••••", (Vector2){ passwordBoxBounds.x + 10, passwordBoxBounds.y + 10 }, 16, 1, GRAY);
+        DrawTextEx(customFont, "ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½", (Vector2){ passwordBoxBounds.x + 10, passwordBoxBounds.y + 10 }, 16, 1, GRAY);
     } else {
         char maskedPassword[64] = "\0";
         for (int i = 0; i < passwordLetterCount; i++) {
@@ -1159,7 +301,7 @@ AppScreen UpdateAndDrawLoginScreen(Font customFont, UserSession &outUser, Textur
 AppScreen UpdateAndDrawDashboard(
     Font customFont,
     UserSession &currentUser,
-    const Texture2D roomTextures[ROOM_TYPE_COUNT],
+    const Texture2D roomTextures[ROOM_TEXTURE_COUNT],
     RoomList* roomListSvc,
     Booking* bookingSvc
 ) {
@@ -1190,16 +332,16 @@ AppScreen UpdateAndDrawDashboard(
 
     static bool initializedRooms = false;
     static RoomCardData rooms[ROOM_COUNT] = {
-        { 1,  RoomType::Hall,   "F101", "Cosmo Hall",   150, false, 0, 0 },
-        { 2,  RoomType::Theory, "E203", "Theory Class",  60, false, 0, 1 },
-        { 3,  RoomType::Lab,    "A005", "Lab Class",     35, true,  0, 2 },
-        { 4,  RoomType::Hall,   "F202", "Jupiter Room",  75, false, 0, 0 },
-        { 5,  RoomType::Theory, "E103", "Theory Class",  60, true,  0, 0 },
-        { 6,  RoomType::Theory, "E105", "Theory Class",  60, true,  0, 0 },
-        { 7,  RoomType::Lab,    "A103", "Lab Class",     30, true,  0, 0 },
-        { 8,  RoomType::Hall,   "F105", "Unicorn Room",  45, true,  0, 0 },
-        { 9,  RoomType::Theory, "E113", "Theory Class",  60, true,  0, 0 },
-        { 10, RoomType::Lab,    "A207", "Lab Class",     30, true,  0, 0 }
+        { 1,  "Conference Hall", "F101", "Cosmo Hall",   150, false, 0, 0 },
+        { 2,  "Classroom",       "E203", "Classroom",     60, false, 0, 1 },
+        { 3,  "Computer Lab",    "A005", "Computer Lab",  35, true,  0, 2 },
+        { 4,  "Conference Hall", "F202", "Jupiter Room",   75, false, 0, 0 },
+        { 5,  "Classroom",       "E103", "Classroom",      60, true,  0, 0 },
+        { 6,  "Classroom",       "E105", "Classroom",      60, true,  0, 0 },
+        { 7,  "Computer Lab",    "A103", "Computer Lab",  30, true,  0, 0 },
+        { 8,  "Conference Hall", "F105", "Unicorn Room",   45, true,  0, 0 },
+        { 9,  "Classroom",       "E113", "Classroom",      60, true,  0, 0 },
+        { 10, "Computer Lab",    "A207", "Computer Lab",  30, true,  0, 0 }
     };
 
     if (!initializedRooms) {
@@ -1209,21 +351,31 @@ AppScreen UpdateAndDrawDashboard(
             for (auto itr = dbRooms.begin(); itr != dbRooms.end() && i < ROOM_COUNT; ++itr, ++i) {
                 strncpy(rooms[i].code, itr->roomCode.c_str(), sizeof(rooms[i].code) - 1);
                 rooms[i].code[sizeof(rooms[i].code) - 1] = '\0';
+                strncpy(rooms[i].type, itr->roomType.c_str(), sizeof(rooms[i].type) - 1);
+                rooms[i].type[sizeof(rooms[i].type) - 1] = '\0';
                 rooms[i].capacity = itr->capacity;
-                rooms[i].type = InferRoomTypeFromCode(rooms[i].code);
                 strncpy(rooms[i].name, InferRoomNameFromCode(rooms[i].code, rooms[i].type), sizeof(rooms[i].name) - 1);
                 rooms[i].name[sizeof(rooms[i].name) - 1] = '\0';
                 rooms[i].isOccupied = false;
             }
         }
-        for (int idx = 0; idx < ROOM_COUNT; idx++) {
-            rooms[idx].type = InferRoomTypeFromCode(rooms[idx].code);
-        }
         initializedRooms = true;
     }
 
-    static BookingRowData bookings[20] = {};
-    static int bookingCount = 0;
+    static LinkList<Reservation> offlineBookings;
+    static int nextOfflineReservationId = -1;
+    vector<Reservation*> bookings;
+    LinkList<Reservation>& allBookings =
+        currentUser.dbConnected && bookingSvc != nullptr
+            ? bookingSvc->getBookings()
+            : offlineBookings;
+    for (auto itr = allBookings.begin(); itr != allBookings.end(); ++itr) {
+        bool active = itr->procedure == "Created" || itr->procedure == "Delay" || itr->procedure == "Check in";
+        if (active && currentUser.studentId > 0 && itr->studentId == currentUser.studentId) {
+            bookings.push_back(&*itr);
+        }
+    }
+    const int bookingCount = static_cast<int>(bookings.size());
 
     Vector2 mousePoint = GetMousePosition();
 
@@ -1252,6 +404,7 @@ AppScreen UpdateAndDrawDashboard(
 
     if (!showStudentModal && ((hoverLogout && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) || IsKeyPressed(KEY_ESCAPE))) {
         currentUser.isLoggedIn = false;
+        currentUser.studentId = 0;
         scrollY = 0.0f;
         return SCREEN_LOGIN;
     }
@@ -1347,10 +500,10 @@ AppScreen UpdateAndDrawDashboard(
                        rooms[idx].isOccupied ? RED : DARKGREEN);
 
             Rectangle picBox = { card.x + 16, card.y + 48, 180, 105 };
-            int textureIdx = static_cast<int>(rooms[idx].type);
+            int textureIdx = GetRoomTextureIndex(rooms[idx].type);
             DrawRoomSchematic(textureIdx, picBox, roomTextures, customFont);
             DrawTextEx(customFont, TextFormat("Capacity: %d Students", rooms[idx].capacity), (Vector2){ card.x + 16, card.y + 160 }, 13, 1, DARKGRAY);
-            DrawTextEx(customFont, "Whiteboard | AC | Wi-Fi", (Vector2){ card.x + 16, card.y + 180 }, 12, 1, GRAY);
+            DrawTextEx(customFont, TextFormat("Type: %s", rooms[idx].type), (Vector2){ card.x + 16, card.y + 180 }, 12, 1, GRAY);
 
             float infoX = card.x + 210;
             DrawTextEx(customFont, "Booking Date:", (Vector2){ infoX, card.y + 46 }, 13, 1, DARKGRAY);
@@ -1400,7 +553,7 @@ AppScreen UpdateAndDrawDashboard(
             );
             bool triggerSlotBook = !showStudentModal && canBook && hoverSlotBook && IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
 
-            if ((triggerDateBook || triggerSlotBook) && bookingCount < 20) {
+            if (triggerDateBook || triggerSlotBook) {
                 pendingRoomIdx = idx;
                 pendingMode = triggerSlotBook ? BookingMode::BySlot : BookingMode::ByDate;
                 showStudentModal = true;
@@ -1408,8 +561,13 @@ AppScreen UpdateAndDrawDashboard(
 
                 strcpy(studentNameInput, displayName);
                 nameLen = (int)strlen(studentNameInput);
-                studentIdInput[0] = '\0';
-                idLen = 0;
+                if (currentUser.studentId > 0) {
+                    snprintf(studentIdInput, sizeof(studentIdInput), "%d", currentUser.studentId);
+                    idLen = static_cast<int>(strlen(studentIdInput));
+                } else {
+                    studentIdInput[0] = '\0';
+                    idLen = 0;
+                }
             }
         }
     }
@@ -1428,52 +586,60 @@ AppScreen UpdateAndDrawDashboard(
             DrawRectangleRec(rowBox, WHITE);
             DrawRectangleLinesEx(rowBox, 1.5f, LIGHTGRAY);
 
-            DrawTextEx(customFont, TextFormat("%s - %s", bookings[b].roomCode, bookings[b].roomName), (Vector2){ rowBox.x + 20, rowBox.y + 14 }, 17, 1, DARKBLUE);
-            DrawTextEx(customFont, TextFormat("Date: %s | Slot: %s | %s (%s)",
-                                             bookings[b].date, bookings[b].timeSlot,
-                                             bookings[b].studentName, bookings[b].studentId),
+            Reservation& booking = *bookings[b];
+            bool checkedIn = booking.procedure == "Check in";
+            DrawTextEx(customFont, TextFormat("%s - %s", booking.roomCode.c_str(), booking.purpose.c_str()),
+                       (Vector2){ rowBox.x + 20, rowBox.y + 14 }, 17, 1, DARKBLUE);
+            DrawTextEx(customFont,
+                       TextFormat("Date: %04d-%02d-%02d | %02d:%02d - %02d:%02d | Student ID: %d",
+                                  booking.startTime.year, booking.startTime.month, booking.startTime.day,
+                                  booking.startTime.hour, booking.startTime.minute,
+                                  booking.endTime.hour, booking.endTime.minute, booking.studentId),
                        (Vector2){ rowBox.x + 20, rowBox.y + 42 }, 14, 1, DARKGRAY);
 
             Rectangle stPill = { rowBox.x + 480, rowBox.y + 22, 120, 30 };
-            DrawRectangleRec(stPill, (bookings[b].status == 0) ? (Color){ 254, 243, 199, 255 } : (Color){ 220, 252, 231, 255 });
-            DrawTextEx(customFont, (bookings[b].status == 0) ? "RESERVED" : "CHECKED IN",
+            DrawRectangleRec(stPill, checkedIn ? (Color){ 220, 252, 231, 255 } : (Color){ 254, 243, 199, 255 });
+            DrawTextEx(customFont, checkedIn ? "CHECKED IN" : "RESERVED",
                        (Vector2){ stPill.x + 14, stPill.y + 8 }, 13, 1,
-                       (bookings[b].status == 0) ? ORANGE : DARKGREEN);
+                       checkedIn ? DARKGREEN : ORANGE);
 
             Rectangle actionBtn = { rowBox.x + 620, rowBox.y + 19, 140, 36 };
             bool hoverAct = !showStudentModal && insideView && CheckCollisionPointRec(scrolledMouse, actionBtn);
             DrawRectangleRec(actionBtn, hoverAct ? BLUE : DARKBLUE);
-            DrawTextEx(customFont, (bookings[b].status == 0) ? "Check In" : "Check Out",
+            DrawTextEx(customFont, checkedIn ? "Check Out" : "Check In",
                        (Vector2){ actionBtn.x + 32, actionBtn.y + 10 }, 14, 1, WHITE);
 
             if (hoverAct && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
-                if (bookings[b].status == 0) {
-                    if (currentUser.dbConnected && bookingSvc != nullptr && bookings[b].dbReservationId > 0) {
+                if (!checkedIn) {
+                    if (currentUser.dbConnected && bookingSvc != nullptr && booking.id > 0) {
                         try {
-                            bookingSvc->updateBookingStatus(bookings[b].dbReservationId, ProcedureStatus::CheckIn);
+                            bookingSvc->updateBookingStatus(booking.id, ProcedureStatus::CheckIn);
                         } catch (const exception& ex) {
                             snprintf(statusBanner, sizeof(statusBanner), "%s", ex.what());
                             continue;
                         }
+                    } else {
+                        booking.procedure = "Check in";
                     }
-                    bookings[b].status = 1;
-                    snprintf(statusBanner, sizeof(statusBanner), "Checked in to %s.", bookings[b].roomCode);
+                    snprintf(statusBanner, sizeof(statusBanner), "Checked in to %s.", booking.roomCode.c_str());
                 } else {
-                    if (currentUser.dbConnected && bookingSvc != nullptr && bookings[b].dbReservationId > 0) {
+                    if (currentUser.dbConnected && bookingSvc != nullptr && booking.id > 0) {
                         try {
-                            bookingSvc->updateBookingStatus(bookings[b].dbReservationId, ProcedureStatus::CheckOut);
+                            bookingSvc->updateBookingStatus(booking.id, ProcedureStatus::CheckOut);
                         } catch (const exception& ex) {
                             snprintf(statusBanner, sizeof(statusBanner), "%s", ex.what());
                             continue;
                         }
+                    } else {
+                        booking.procedure = "Check out";
                     }
                     for (int r = 0; r < ROOM_COUNT; r++) {
-                        if (strcmp(rooms[r].code, bookings[b].roomCode) == 0) rooms[r].isOccupied = false;
+                        if (strcmp(rooms[r].code, booking.roomCode.c_str()) == 0) {
+                            rooms[r].isOccupied = false;
+                        }
                     }
-                    snprintf(statusBanner, sizeof(statusBanner), "Checked out of %s. Room is now available.", bookings[b].roomCode);
-                    for (int k = b; k < bookingCount - 1; k++) bookings[k] = bookings[k + 1];
-                    bookingCount--;
-                    b--;
+                    snprintf(statusBanner, sizeof(statusBanner), "Checked out of %s. Room is now available.", booking.roomCode.c_str());
+                    rowY += 88.0f;
                     continue;
                 }
             }
@@ -1484,21 +650,21 @@ AppScreen UpdateAndDrawDashboard(
             DrawTextEx(customFont, "Cancel", (Vector2){ cancelBtn.x + 36, cancelBtn.y + 10 }, 14, 1, WHITE);
 
             if (hoverCancel && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
-                if (currentUser.dbConnected && bookingSvc != nullptr && bookings[b].dbReservationId > 0) {
+                if (currentUser.dbConnected && bookingSvc != nullptr && booking.id > 0) {
                     try {
-                        bookingSvc->updateBookingStatus(bookings[b].dbReservationId, ProcedureStatus::Cancel);
+                        bookingSvc->updateBookingStatus(booking.id, ProcedureStatus::Cancel);
                     } catch (const exception& ex) {
                         snprintf(statusBanner, sizeof(statusBanner), "%s", ex.what());
                         continue;
                     }
+                } else {
+                    booking.procedure = "Cancel";
                 }
                 for (int r = 0; r < ROOM_COUNT; r++) {
-                    if (strcmp(rooms[r].code, bookings[b].roomCode) == 0) rooms[r].isOccupied = false;
+                    if (strcmp(rooms[r].code, booking.roomCode.c_str()) == 0) rooms[r].isOccupied = false;
                 }
-                snprintf(statusBanner, sizeof(statusBanner), "Cancelled booking for %s.", bookings[b].roomCode);
-                for (int k = b; k < bookingCount - 1; k++) bookings[k] = bookings[k + 1];
-                bookingCount--;
-                b--;
+                snprintf(statusBanner, sizeof(statusBanner), "Cancelled booking for %s.", booking.roomCode.c_str());
+                rowY += 88.0f;
                 continue;
             }
 
@@ -1546,10 +712,13 @@ AppScreen UpdateAndDrawDashboard(
 
         if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
             if (CheckCollisionPointRec(mousePoint, nameBox)) activeField = FIELD_STUDENT_NAME;
-            else if (CheckCollisionPointRec(mousePoint, idBox)) activeField = FIELD_STUDENT_ID;
+            else if (currentUser.studentId == 0 && CheckCollisionPointRec(mousePoint, idBox)) activeField = FIELD_STUDENT_ID;
         }
         if (IsKeyPressed(KEY_TAB)) {
-            activeField = (activeField == FIELD_STUDENT_NAME) ? FIELD_STUDENT_ID : FIELD_STUDENT_NAME;
+            activeField = (activeField == FIELD_STUDENT_NAME || currentUser.studentId > 0)
+                ? FIELD_STUDENT_ID
+                : FIELD_STUDENT_NAME;
+            if (currentUser.studentId > 0) activeField = FIELD_STUDENT_NAME;
         }
 
         int ch = GetCharPressed();
@@ -1558,7 +727,7 @@ AppScreen UpdateAndDrawDashboard(
                 if (activeField == FIELD_STUDENT_NAME && nameLen < 63) {
                     studentNameInput[nameLen++] = (char)ch;
                     studentNameInput[nameLen] = '\0';
-                } else if (activeField == FIELD_STUDENT_ID && idLen < 31) {
+                } else if (currentUser.studentId == 0 && activeField == FIELD_STUDENT_ID && idLen < 31) {
                     studentIdInput[idLen++] = (char)ch;
                     studentIdInput[idLen] = '\0';
                 }
@@ -1569,7 +738,7 @@ AppScreen UpdateAndDrawDashboard(
         if (IsKeyPressed(KEY_BACKSPACE)) {
             if (activeField == FIELD_STUDENT_NAME && nameLen > 0) {
                 studentNameInput[--nameLen] = '\0';
-            } else if (activeField == FIELD_STUDENT_ID && idLen > 0) {
+            } else if (currentUser.studentId == 0 && activeField == FIELD_STUDENT_ID && idLen > 0) {
                 studentIdInput[--idLen] = '\0';
             }
         }
@@ -1579,9 +748,10 @@ AppScreen UpdateAndDrawDashboard(
         DrawRectangleLinesEx(nameBox, 2, (activeField == FIELD_STUDENT_NAME) ? BLUE : GRAY);
         DrawTextEx(customFont, studentNameInput, (Vector2){ nameBox.x + 10, nameBox.y + 10 }, 15, 1, BLACK);
 
-        DrawTextEx(customFont, "Student ID:", (Vector2){ idBox.x, idBox.y - 22 }, 14, 1, DARKGRAY);
+        DrawTextEx(customFont, currentUser.studentId > 0 ? "Student ID (account):" : "Student ID:",
+                   (Vector2){ idBox.x, idBox.y - 22 }, 14, 1, DARKGRAY);
         DrawRectangleRec(idBox, LIGHTGRAY);
-        DrawRectangleLinesEx(idBox, 2, (activeField == FIELD_STUDENT_ID) ? BLUE : GRAY);
+        DrawRectangleLinesEx(idBox, 2, (currentUser.studentId == 0 && activeField == FIELD_STUDENT_ID) ? BLUE : GRAY);
         DrawTextEx(customFont, studentIdInput, (Vector2){ idBox.x + 10, idBox.y + 10 }, 15, 1, BLACK);
 
         DrawRectangleRec(confirmModalBtn, DARKBLUE);
@@ -1594,45 +764,37 @@ AppScreen UpdateAndDrawDashboard(
         bool cancelled = CheckCollisionPointRec(mousePoint, cancelModalBtn) && IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
 
         if (submitted) {
-            if (nameLen == 0 || idLen == 0) {
-                snprintf(statusBanner, sizeof(statusBanner), "Please enter both Student Name and Student ID.");
+            int studentId = currentUser.studentId > 0 ? currentUser.studentId : atoi(studentIdInput);
+            if (nameLen == 0 || studentId <= 0) {
+                snprintf(statusBanner, sizeof(statusBanner), "Enter a student name and a valid Student ID.");
             } else {
-                BookingRowData newRow = {};
-                newRow.active = true;
-                newRow.dbReservationId = 0;
-                strcpy(newRow.roomCode, rooms[pendingRoomIdx].code);
-                strcpy(newRow.roomName, rooms[pendingRoomIdx].name);
-
-                if (pendingMode == BookingMode::ByDate) {
-                    strcpy(newRow.date, dates[rooms[pendingRoomIdx].selectedDateIdx]);
-                    strcpy(newRow.timeSlot, "All Day");
-                } else {
-                    strcpy(newRow.date, dates[rooms[pendingRoomIdx].selectedDateIdx]);
-                    strcpy(newRow.timeSlot, slots[rooms[pendingRoomIdx].selectedSlotIdx]);
-                }
-
-                strcpy(newRow.studentName, studentNameInput);
-                strcpy(newRow.studentId, studentIdInput);
-                newRow.status = 0;
+                Reservation newBooking;
+                const char* selectedDate = dates[rooms[pendingRoomIdx].selectedDateIdx];
+                const char* selectedSlot = pendingMode == BookingMode::ByDate
+                    ? "All Day"
+                    : slots[rooms[pendingRoomIdx].selectedSlotIdx];
+                BuildDateTimeRange(selectedDate, selectedSlot, newBooking.startTime, newBooking.endTime);
+                newBooking.purpose = string("Campus Room Booking by ") + studentNameInput;
+                newBooking.roomCode = rooms[pendingRoomIdx].code;
+                newBooking.studentId = studentId;
 
                 if (currentUser.dbConnected && bookingSvc != nullptr) {
                     try {
-                        Reservation res;
-                        BuildDateTimeRange(newRow.date, newRow.timeSlot, res.startTime, res.endTime);
-                        res.purpose = string("Campus Room Booking by ") + studentNameInput;
-                        res.roomCode = string(rooms[pendingRoomIdx].code);
-                        res.studentId = atoi(studentIdInput);
-                        bookingSvc->addBooking(res);
-                        newRow.dbReservationId = res.id;
+                        bookingSvc->addBooking(newBooking);
                     } catch (const exception& ex) {
                         snprintf(statusBanner, sizeof(statusBanner), "%s", ex.what());
                         showStudentModal = false;
                         pendingRoomIdx = -1;
                         return SCREEN_DASHBOARD;
                     }
+                } else {
+                    newBooking.id = nextOfflineReservationId--;
+                    newBooking.createAt = DateTime::now();
+                    newBooking.procedure = "Created";
+                    offlineBookings.pushBack(newBooking);
                 }
 
-                bookings[bookingCount++] = newRow;
+                if (currentUser.studentId == 0) currentUser.studentId = studentId;
                 rooms[pendingRoomIdx].isOccupied = true;
                 snprintf(statusBanner, sizeof(statusBanner), "Booked %s (%s) for %s!",
                          rooms[pendingRoomIdx].code, selectionSummary, studentNameInput);
@@ -1671,10 +833,9 @@ int main() {
         SetTextureFilter(loginLogo, TEXTURE_FILTER_BILINEAR);
     }
 
-    Texture2D roomTextures[CampusUI::ROOM_TYPE_COUNT];
-    for (int r = 0; r < CampusUI::ROOM_TYPE_COUNT; r++) {
-        CampusUI::RoomType type = static_cast<CampusUI::RoomType>(r);
-        roomTextures[r] = LoadTexture(CampusUI::GetRoomImagePath(type));
+    Texture2D roomTextures[CampusUI::ROOM_TEXTURE_COUNT];
+    for (int r = 0; r < CampusUI::ROOM_TEXTURE_COUNT; r++) {
+        roomTextures[r] = LoadTexture(CampusUI::GetRoomImagePath(r));
         if (roomTextures[r].id > 0) {
             SetTextureFilter(roomTextures[r], TEXTURE_FILTER_BILINEAR);
         }
@@ -1705,7 +866,7 @@ int main() {
     }
 
     AppScreen currentScreen = SCREEN_LOGIN;
-    CampusUI::UserSession currentUser = { "", false, dbConnected };
+    CampusUI::UserSession currentUser = { "", false, dbConnected, 0 };
 
     SetTargetFPS(60);
     while (!WindowShouldClose()) {
@@ -1726,7 +887,7 @@ int main() {
     delete loginPtr;
     delete dbPtr;
 
-    for (int r = 0; r < CampusUI::ROOM_TYPE_COUNT; r++) {
+    for (int r = 0; r < CampusUI::ROOM_TEXTURE_COUNT; r++) {
         UnloadTexture(roomTextures[r]);
     }
     UnloadTexture(loginLogo);

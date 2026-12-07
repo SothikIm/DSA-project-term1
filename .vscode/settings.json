@@ -1,0 +1,8 @@
+{
+  "code-runner.fileDirectoryAsCwd": true,
+  "code-runner.runInTerminal": true,
+  "code-runner.saveFileBeforeRun": true,
+  "code-runner.executorMap": {
+    "cpp": "$env:PATH = 'C:/msys64/ucrt64/bin;' + $env:PATH; & 'C:/msys64/ucrt64/bin/g++.exe' -std=c++17 $fileName -o $fileNameWithoutExt -IC:/msys64/ucrt64/include -IC:/msys64/ucrt64/include/mariadb -LC:/msys64/ucrt64/lib -LC:/msys64/ucrt64/lib/mariadb -lraylib -lopengl32 -lgdi32 -lwinmm -lmariadb; if ($LASTEXITCODE -eq 0) { & .\\$fileNameWithoutExt }"
+  }
+}

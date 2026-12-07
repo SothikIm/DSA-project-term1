@@ -23,8 +23,10 @@ public:
             throw runtime_error("mysql_init failed()");
         }
         if(!mysql_real_connect(con, host, user, password, db, port, nullptr, 0)){
+            string error = mysql_error(con);
             mysql_close(con);
-            throw runtime_error(mysql_error(con));
+            con = nullptr;
+            throw runtime_error(error);
         }
     }
 
