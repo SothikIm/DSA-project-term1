@@ -281,6 +281,7 @@ AppScreen UpdateAndDrawLoginScreen(Font customFont, UserSession &outUser, Textur
     return SCREEN_LOGIN;
 }
 
+<<<<<<< HEAD:Smart Campus/main.cpp
 AppScreen UpdateAndDrawDashboard(
     Font customFont,
     UserSession &currentUser,
@@ -288,6 +289,12 @@ AppScreen UpdateAndDrawDashboard(
     RoomList* roomListSvc,
     Booking* bookingSvc
 ) {
+=======
+
+
+
+int main(){
+>>>>>>> 554be951c4f321e77f6f96c1e990ff67caab628e:main_gui.cpp
     const int screenWidth = 1000;
     const int screenHeight = 1000;
     constexpr int DATE_COUNT = 5;
