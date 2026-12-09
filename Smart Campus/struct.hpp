@@ -227,14 +227,16 @@ struct Reservation {
 struct Room{
     string roomCode;
     int capacity;
+    string type;
     Room() {}
     Room(MYSQL_ROW row){
         roomCode = row[0] ? row[0] : "Unknown";
         capacity = row[1] ? stoi(row[1]) : 0;
+        type= row[2] ? row[2] : "Unknown";
     }
 
     friend ostream& operator<<(ostream& os, const Room& r){
-        os << "{ " << r.roomCode << ", " << r.capacity << "}\n";
+        os << "{ " << r.roomCode << ", " << r.capacity << r.type << "}\n";
         return os;
     }
 };

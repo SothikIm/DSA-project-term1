@@ -68,6 +68,17 @@ struct UserSession {
 
 constexpr int ROOM_TEXTURE_COUNT = 3;
 
+
+int recognizeRoomType(const Room& room) {
+    if (room.type == "Conference Hall") return 0; // Hall.png
+    if (room.type == "Computer Lab")    return 1; // Lab.png
+    if (room.type == "Classroom")       return 2; // Theory.png
+    if (room.type == "Meeting Room")    return 1; // or index 1 / 2 as preferred
+    return -1;
+}
+
+
+
 const char* GetRoomImagePath(int textureIndex) {
     if (textureIndex == 0) return "Hall.png";
     if (textureIndex == 1) return "Lab.png";
@@ -341,6 +352,11 @@ AppScreen UpdateAndDrawDashboard(
     if (displayName[0] == '\0') {
         strcpy(displayName, "Student");
     }
+    for (int i = 0; displayName[i] != '\0'; i++) {
+        if (displayName[i] == '.') {
+            displayName[i] = ' ';
+    }
+}
 
     // --- TOP HEADER BAR ---
     DrawRectangle(0, 0, screenWidth, 70, WHITE);
@@ -444,7 +460,8 @@ AppScreen UpdateAndDrawDashboard(
             float cardY = startY + row * (cardH + gap) - scrollY;
             Rectangle card = { startX + col * (cardW + gap), cardY, cardW, cardH };
 
-            if (!showStudentModal && insideView && CheckCollisionPointRec(scrolledMouse, card) && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+
+            if (!showStudentModal && insideView && CheckCollisionPointRec(mousePoint, card) && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
                 selectedCardIdx = idx;
             }
 
@@ -460,27 +477,49 @@ AppScreen UpdateAndDrawDashboard(
                        roomOccupied[idx] ? RED : DARKGREEN);
 
             Rectangle picBox = { card.x + 16, card.y + 48, 180, 105 };
-            DrawRoomSchematic(-1, picBox, roomTextures, customFont);
-            DrawTextEx(customFont, TextFormat("Capacity: %d Students", room.capacity), (Vector2){ card.x + 16, card.y + 160 }, 13, 1, DARKGRAY);
+            int texIdx = recognizeRoomType(room);
+            DrawRoomSchematic(texIdx, picBox, roomTextures, customFont);
+            
 
             float infoX = card.x + 210;
             DrawTextEx(customFont, "Booking Date:", (Vector2){ infoX, card.y + 46 }, 13, 1, DARKGRAY);
-            Rectangle dateBtn = { infoX, card.y + 65, 220, 32 };
-            DrawRectangleRec(dateBtn, LIGHTGRAY);
-            DrawRectangleLines(dateBtn.x, dateBtn.y, dateBtn.width, dateBtn.height, GRAY);
-            DrawTextEx(customFont, TextFormat("%s [Cycle]", dates[selectedDateIndices[idx]]), (Vector2){ dateBtn.x + 10, dateBtn.y + 8 }, 13, 1, BLACK);
+            Rectangle dateBox     = { infoX, card.y + 65, 152, 32 };
+            Rectangle prevDateBtn = { infoX + 158, card.y + 65, 30, 32 };
+            Rectangle nextDateBtn = { infoX + 190, card.y + 65, 30, 32 };
 
-            if (!showStudentModal && insideView && CheckCollisionPointRec(scrolledMouse, dateBtn) && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
-                selectedDateIndices[idx] = (selectedDateIndices[idx] + 1) % DATE_COUNT;
+            DrawRectangleRec(dateBox, LIGHTGRAY);
+            DrawRectangleLines(dateBox.x, dateBox.y, dateBox.width, dateBox.height, GRAY);
+            DrawTextEx(customFont, dates[selectedDateIndices[idx]], (Vector2){ dateBox.x + 10, dateBox.y + 8 }, 13, 1, BLACK);
+
+            bool canPrevDate = selectedDateIndices[idx] > 0;
+            bool canNextDate = selectedDateIndices[idx] < DATE_COUNT - 1;
+
+            bool hoverPrevDate = !showStudentModal && insideView && canPrevDate && CheckCollisionPointRec(mousePoint, prevDateBtn);
+            bool hoverNextDate = !showStudentModal && insideView && canNextDate && CheckCollisionPointRec(mousePoint, nextDateBtn);
+
+            DrawRectangleRec(prevDateBtn, canPrevDate ? (hoverPrevDate ? BLUE : DARKBLUE) : LIGHTGRAY);
+            DrawRectangleLines(prevDateBtn.x, prevDateBtn.y, prevDateBtn.width, prevDateBtn.height, GRAY);
+            DrawTextEx(customFont, "<", (Vector2){ prevDateBtn.x + 10, prevDateBtn.y + 7 }, 15, 1, canPrevDate ? WHITE : GRAY);
+
+            DrawRectangleRec(nextDateBtn, canNextDate ? (hoverNextDate ? BLUE : DARKBLUE) : LIGHTGRAY);
+            DrawRectangleLines(nextDateBtn.x, nextDateBtn.y, nextDateBtn.width, nextDateBtn.height, GRAY);
+            DrawTextEx(customFont, ">", (Vector2){ nextDateBtn.x + 10, nextDateBtn.y + 7 }, 15, 1, canNextDate ? WHITE : GRAY);
+
+            if (hoverPrevDate && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+                selectedDateIndices[idx]--;
+            }
+            if (hoverNextDate && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+                selectedDateIndices[idx]++;
             }
 
+           
             DrawTextEx(customFont, "Time Slot:", (Vector2){ infoX, card.y + 106 }, 13, 1, DARKGRAY);
             Rectangle slotBtn = { infoX, card.y + 125, 220, 32 };
             DrawRectangleRec(slotBtn, LIGHTGRAY);
             DrawRectangleLines(slotBtn.x, slotBtn.y, slotBtn.width, slotBtn.height, GRAY);
             DrawTextEx(customFont, TextFormat("%s [Cycle]", slots[selectedSlotIndices[idx]]), (Vector2){ slotBtn.x + 10, slotBtn.y + 8 }, 13, 1, BLACK);
 
-            if (!showStudentModal && insideView && CheckCollisionPointRec(scrolledMouse, slotBtn) && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+            if (!showStudentModal && insideView && CheckCollisionPointRec(mousePoint, slotBtn) && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
                 selectedSlotIndices[idx] = (selectedSlotIndices[idx] + 1) % SLOT_COUNT;
             }
 
@@ -488,8 +527,8 @@ AppScreen UpdateAndDrawDashboard(
             Rectangle bookDateBtn = { card.x + 16, card.y + cardH - 54, (cardW - 44) * 0.5f, 38 };
             Rectangle bookSlotBtn = { card.x + 16 + (cardW - 44) * 0.5f + 12, card.y + cardH - 54, (cardW - 44) * 0.5f, 38 };
 
-            bool hoverDateBook = !showStudentModal && insideView && CheckCollisionPointRec(scrolledMouse, bookDateBtn);
-            bool hoverSlotBook = !showStudentModal && insideView && CheckCollisionPointRec(scrolledMouse, bookSlotBtn);
+            bool hoverDateBook = !showStudentModal && insideView && CheckCollisionPointRec(mousePoint, bookDateBtn);
+            bool hoverSlotBook = !showStudentModal && insideView && CheckCollisionPointRec(mousePoint, bookSlotBtn);
 
             DrawRectangleRec(bookDateBtn, canBook ? (hoverDateBook ? BLUE : DARKBLUE) : GRAY);
             const char* dateLabel = canBook ? "Book Date" : "Occupied";
@@ -562,7 +601,7 @@ AppScreen UpdateAndDrawDashboard(
                        checkedIn ? DARKGREEN : ORANGE);
 
             Rectangle actionBtn = { rowBox.x + 620, rowBox.y + 19, 140, 36 };
-            bool hoverAct = !showStudentModal && insideView && CheckCollisionPointRec(scrolledMouse, actionBtn);
+            bool hoverAct = !showStudentModal && insideView && CheckCollisionPointRec(mousePoint, actionBtn);
             DrawRectangleRec(actionBtn, hoverAct ? BLUE : DARKBLUE);
             DrawTextEx(customFont, checkedIn ? "Check Out" : "Check In",
                        (Vector2){ actionBtn.x + 32, actionBtn.y + 10 }, 14, 1, WHITE);
@@ -603,7 +642,7 @@ AppScreen UpdateAndDrawDashboard(
             }
 
             Rectangle cancelBtn = { rowBox.x + 775, rowBox.y + 19, 125, 36 };
-            bool hoverCancel = !showStudentModal && insideView && CheckCollisionPointRec(scrolledMouse, cancelBtn);
+            bool hoverCancel = !showStudentModal && insideView && CheckCollisionPointRec(mousePoint, cancelBtn);
             DrawRectangleRec(cancelBtn, hoverCancel ? RED : (Color){ 200, 45, 45, 255 });
             DrawTextEx(customFont, "Cancel", (Vector2){ cancelBtn.x + 36, cancelBtn.y + 10 }, 14, 1, WHITE);
 
