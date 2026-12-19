@@ -230,6 +230,7 @@ struct Room{
     string type;
     Room() {}
     Room(MYSQL_ROW row){
+        capacity = (row[1] && row[1][0] != '\0') ? std::stoi(row[1]) : 0;
         roomCode = row[0] ? row[0] : "Unknown";
         capacity = row[1] ? stoi(row[1]) : 0;
         type= row[2] ? row[2] : "Unknown";

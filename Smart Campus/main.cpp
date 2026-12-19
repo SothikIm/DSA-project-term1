@@ -85,7 +85,65 @@ const char* GetRoomImagePath(int textureIndex) {
     if (textureIndex == 2) return "Theory.png";
     return "";
 }
-//1.
+
+
+const Room* FindRoomByCode(const vector<Room>* rooms, const string& code) {
+    if (!rooms) return nullptr;
+    for (const Room& r : *rooms) {
+        if (r.roomCode == code) return &r;
+    }
+    return nullptr;
+}
+
+
+// === [ADDED] 1. Search string helpers (lowercase + strip optional "room " prefix) ===
+static string ToLowerCopy(const string& s) {
+    string out = s;
+    for (char& ch : out) {
+        ch = static_cast<char>(tolower(static_cast<unsigned char>(ch)));
+    }
+    return out;
+}
+
+static string NormalizeRoomQuery(const char* raw) {
+    string q = ToLowerCopy(raw ? raw : "");
+    const string prefix = "room ";
+    if (q.rfind(prefix, 0) == 0) {
+        q.erase(0, prefix.size());
+    }
+    while (!q.empty() && isspace(static_cast<unsigned char>(q.front()))) q.erase(q.begin());
+    while (!q.empty() && isspace(static_cast<unsigned char>(q.back()))) q.pop_back();
+    return q;
+}
+// === [END ADDED 1] ===
+
+// === [ADDED] Dashboard icon bundle & safe tint-aware draw helper ===
+struct DashboardIcons {
+    Texture2D search;
+    Texture2D logout;
+    Texture2D booking;
+    Texture2D myBooking;
+};
+
+static void DrawIconFitted(Texture2D tex, Rectangle bounds, Color tint = WHITE) {
+    if (tex.id <= 0) return;
+    float scaleX = bounds.width / (float)tex.width;
+    float scaleY = bounds.height / (float)tex.height;
+    float scale = (scaleX < scaleY) ? scaleX : scaleY;
+    float w = tex.width * scale;
+    float h = tex.height * scale;
+    Rectangle src = { 0.0f, 0.0f, (float)tex.width, (float)tex.height };
+    Rectangle dst = {
+        bounds.x + (bounds.width - w) * 0.5f,
+        bounds.y + (bounds.height - h) * 0.5f,
+        w,
+        h
+    };
+    DrawTexturePro(tex, src, dst, (Vector2){ 0.0f, 0.0f }, 0.0f, tint);
+}
+// === [END ADDED] ===
+
+//1.Lisinh
 void DrawRoomSchematic(int textureIndex, Rectangle box, const Texture2D roomTextures[ROOM_TEXTURE_COUNT], Font customFont) {
     DrawRectangleRec(box, (Color){ 238, 242, 247, 255 });
     DrawRectangleLinesEx(box, 1.5f, (Color){ 185, 195, 210, 255 });
@@ -112,7 +170,7 @@ void DrawRoomSchematic(int textureIndex, Rectangle box, const Texture2D roomText
         DrawTextEx(customFont, "No Image", (Vector2){ box.x + 56, box.y + 44 }, 14, 1, GRAY);
     }
 }
-//2.
+//2.Tola
 void BuildDateTimeRange(const char* dateStr, const char* slotStr, DateTime& outStart, DateTime& outEnd) {
     int y = 2026, m = 11, d = 23;
     sscanf(dateStr, "%d-%d-%d", &y, &m, &d);
@@ -132,7 +190,7 @@ void BuildDateTimeRange(const char* dateStr, const char* slotStr, DateTime& outS
     outStart = DateTime(y, m, d, sh, sm, 0);
     outEnd   = DateTime(y, m, d, eh, em, 0);
 }
-//3.
+//3.Lisinh
 AppScreen UpdateAndDrawLoginScreen(Font customFont, UserSession &outUser, Texture2D logoTex, LoginAccount* loginSvc) {
     const int screenWidth = 1000;
 
@@ -279,14 +337,16 @@ AppScreen UpdateAndDrawLoginScreen(Font customFont, UserSession &outUser, Textur
                12, 1, DARKGRAY);
 
     return SCREEN_LOGIN;
+
 }
-//4.
+//4.Tola
 AppScreen UpdateAndDrawDashboard(
     Font customFont,
     UserSession &currentUser,
     const Texture2D roomTextures[ROOM_TEXTURE_COUNT],
     RoomList* roomListSvc,
-    Booking* bookingSvc
+    Booking* bookingSvc,
+    const DashboardIcons& icons = {}
 ) {
     const int screenWidth = 1000;
     const int screenHeight = 1000;
@@ -299,6 +359,13 @@ AppScreen UpdateAndDrawDashboard(
     static int selectedCardIdx = 0;
     static char statusBanner[160] = "Pick a Date or Time Slot independently and confirm.";
 
+    // === [ADDED] 2. Search bar state variables ===
+    static bool searchActive = false;
+    static char roomSearchInput[32] = "";
+    static int searchLen = 0;
+    // === [END ADDED 2] ===
+
+    //Scrolling View
     static float scrollY = 0.0f;
     const float viewTop = 185.0f;
     const float viewHeight = 755.0f;
@@ -323,8 +390,15 @@ AppScreen UpdateAndDrawDashboard(
     roomOccupied.resize(roomCount, false);
     selectedDateIndices.resize(roomCount, 0);
     selectedSlotIndices.resize(roomCount, 0);
-    if (selectedCardIdx >= roomCount) selectedCardIdx = roomCount > 0 ? roomCount - 1 : 0;
-
+    //Check the current range whether selectedCardIdx inside range 0 to roomCount - 1
+    if (selectedCardIdx >= roomCount) {
+        if (roomCount > 0) {
+            selectedCardIdx = roomCount - 1;
+        }else {
+            selectedCardIdx = 0;
+        }
+    }
+    
     static LinkList<Reservation> offlineBookings;
     static int nextOfflineReservationId = -1;
     vector<Reservation*> bookings;
@@ -355,8 +429,8 @@ AppScreen UpdateAndDrawDashboard(
     for (int i = 0; displayName[i] != '\0'; i++) {
         if (displayName[i] == '.') {
             displayName[i] = ' ';
+        }
     }
-}
 
     // --- TOP HEADER BAR ---
     DrawRectangle(0, 0, screenWidth, 70, WHITE);
@@ -368,7 +442,9 @@ AppScreen UpdateAndDrawDashboard(
     Rectangle logoutBtn = { 870, 18, 90, 34 };
     bool hoverLogout = !showStudentModal && CheckCollisionPointRec(mousePoint, logoutBtn);
     DrawRectangleRec(logoutBtn, hoverLogout ? RED : (Color){ 200, 45, 45, 255 });
-    DrawTextEx(customFont, "Log Out", (Vector2){ logoutBtn.x + 16, logoutBtn.y + 9 }, 14, 1, WHITE);
+    //With icon
+    DrawIconFitted(icons.logout, { logoutBtn.x + 8, logoutBtn.y + 8, 18, 18 }, WHITE);
+    DrawTextEx(customFont, "Log Out", (Vector2){ logoutBtn.x + 30, logoutBtn.y + 9 }, 14, 1, WHITE);
 
     if (!showStudentModal && ((hoverLogout && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) || IsKeyPressed(KEY_ESCAPE))) {
         currentUser.isLoggedIn = false;
@@ -380,6 +456,58 @@ AppScreen UpdateAndDrawDashboard(
     // --- TAB NAVIGATION ---
     Rectangle tab1Btn = { 40, 90, 180, 38 };
     Rectangle tab2Btn = { 230, 90, 200, 38 };
+    
+
+    // === [ADDED] 3. Search box & Clear button on the top tab row ===
+    Rectangle searchTabBox   = { 442, 90, 434, 38 };
+    Rectangle clearSearchBtn = { 884, 90, 76,  38 };
+
+    if (!showStudentModal && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+        if (CheckCollisionPointRec(mousePoint, tab1Btn)) {
+            if (currentTab != TAB_BOOK_ROOM) {
+                currentTab = TAB_BOOK_ROOM;
+                scrollY = 0.0f;
+            }
+            searchActive = false;
+        } else if (CheckCollisionPointRec(mousePoint, tab2Btn)) {
+            if (currentTab != TAB_MY_BOOKINGS) {
+                currentTab = TAB_MY_BOOKINGS;
+                scrollY = 0.0f;
+            }
+            searchActive = false;
+        } else if (CheckCollisionPointRec(mousePoint, searchTabBox)) {
+            searchActive = true;
+            currentTab = TAB_BOOK_ROOM;
+            scrollY = 0.0f;
+        } else if (CheckCollisionPointRec(mousePoint, clearSearchBtn)) {
+            roomSearchInput[0] = '\0';
+            searchLen = 0;
+            scrollY = 0.0f;
+            searchActive = false;
+        } else {
+            searchActive = false;
+        }
+    }
+
+    if (!showStudentModal && searchActive) {
+        int k = GetCharPressed();
+        while (k > 0) {
+            if (k >= 32 && k <= 125 && searchLen < 31) {
+                roomSearchInput[searchLen++] = static_cast<char>(k);
+                roomSearchInput[searchLen] = '\0';
+                scrollY = 0.0f;
+            }
+            k = GetCharPressed();
+        }
+        if (IsKeyPressed(KEY_BACKSPACE) && searchLen > 0) {
+            roomSearchInput[--searchLen] = '\0';
+            scrollY = 0.0f;
+        }
+        if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_TAB)) {
+            searchActive = false;
+        }
+    }
+    // === [END ADDED 3] ===
 
     if (!showStudentModal) {
         if (CheckCollisionPointRec(mousePoint, tab1Btn) && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
@@ -396,16 +524,52 @@ AppScreen UpdateAndDrawDashboard(
         }
     }
 
-    DrawRectangleRec(tab1Btn, (currentTab == TAB_BOOK_ROOM) ? DARKBLUE : LIGHTGRAY);
-    DrawTextEx(customFont, "Book Room (Grid)", (Vector2){ tab1Btn.x + 22, tab1Btn.y + 11 }, 15, 1, (currentTab == TAB_BOOK_ROOM) ? WHITE : DARKGRAY);
+    bool tab1Active = (currentTab == TAB_BOOK_ROOM);
+    DrawRectangleRec(tab1Btn, tab1Active ? DARKBLUE : LIGHTGRAY);
+    DrawIconFitted(icons.booking, { tab1Btn.x + 10, tab1Btn.y + 9, 20, 20 }, tab1Active ? WHITE : DARKGRAY);
+    DrawTextEx(customFont, "Book Room (Grid)", (Vector2){ tab1Btn.x + 35, tab1Btn.y + 11 }, 14, 1, tab1Active ? WHITE : DARKGRAY);
 
-    DrawRectangleRec(tab2Btn, (currentTab == TAB_MY_BOOKINGS) ? DARKBLUE : LIGHTGRAY);
-    DrawTextEx(customFont, TextFormat("My Bookings (%d)", bookingCount), (Vector2){ tab2Btn.x + 28, tab2Btn.y + 11 }, 15, 1, (currentTab == TAB_MY_BOOKINGS) ? WHITE : DARKGRAY);
+    bool tab2Active = (currentTab == TAB_MY_BOOKINGS);
+    DrawRectangleRec(tab2Btn, tab2Active ? DARKBLUE : LIGHTGRAY);
+    DrawIconFitted(icons.myBooking, { tab2Btn.x + 10, tab2Btn.y + 9, 20, 20 }, tab2Active ? WHITE : DARKGRAY);
+    DrawTextEx(customFont, TextFormat("My Bookings (%d)", bookingCount), (Vector2){ tab2Btn.x + 35, tab2Btn.y + 11 }, 14, 1, tab2Active ? WHITE : DARKGRAY);
+
+    // === [ADDED] 4. Draw inline search box & Clear button ===
+    DrawRectangleRec(searchTabBox, WHITE);
+    DrawRectangleLinesEx(searchTabBox, searchActive ? 2.0f : 1.5f, searchActive ? BLUE : GRAY);
+    DrawIconFitted(icons.search, { searchTabBox.x + 10, searchTabBox.y + 9, 20, 20 }, DARKGRAY);
+    DrawTextEx(
+        customFont,
+        searchLen > 0 ? roomSearchInput : "Search room (e.g. A201)...",
+        (Vector2){ searchTabBox.x + 36, searchTabBox.y + 10 },
+        14,
+        1,
+        searchLen > 0 ? BLACK : GRAY
+    );
+
+    DrawRectangleRec(clearSearchBtn, LIGHTGRAY);
+    DrawRectangleLinesEx(clearSearchBtn, 1.0f, GRAY);
+    DrawTextEx(customFont, "Clear", (Vector2){ clearSearchBtn.x + 17, clearSearchBtn.y + 10 }, 14, 1, DARKGRAY);
+    // === [END ADDED 4] ===
 
     // Status Banner
     DrawRectangle(40, 142, 920, 34, (Color){ 232, 240, 254, 255 });
     DrawRectangleLines(40, 142, 920, 34, (Color){ 180, 205, 245, 255 });
     DrawTextEx(customFont, statusBanner, (Vector2){ 55, 151 }, 14, 1, DARKBLUE);
+
+
+    // === [ADDED] 5. Filter matching room indices by roomCode ===
+    string roomQuery = NormalizeRoomQuery(roomSearchInput);
+    vector<int> matchedRoomIndices;
+    for (int rIdx = 0; rIdx < roomCount; rIdx++) {
+        Room& r = dbRooms->at(rIdx);
+        string codeLower = ToLowerCopy(r.roomCode);
+        if (roomQuery.empty() || codeLower.find(roomQuery) != string::npos) {
+            matchedRoomIndices.push_back(rIdx);
+        }
+    }
+    const int matchedCount = static_cast<int>(matchedRoomIndices.size());
+    // === [END ADDED 5] ===
 
     // --- SCROLL INPUT & CLAMPING ---
     const float cardW = 448.0f;
@@ -442,7 +606,7 @@ AppScreen UpdateAndDrawDashboard(
 
     // --- TAB 1: ROOM + BOOKING GRID ---
     if (currentTab == TAB_BOOK_ROOM) {
-        if (!showStudentModal && roomCount > 0 && IsKeyPressed(KEY_TAB)) {
+        if (!showStudentModal && !searchActive && roomCount > 0 && IsKeyPressed(KEY_TAB)) {
             selectedCardIdx = (selectedCardIdx + 1) % roomCount;
         }
 
@@ -451,16 +615,38 @@ AppScreen UpdateAndDrawDashboard(
                 ? "No rooms found in the database."
                 : "Connect to the database to load rooms.",
                 (Vector2){ 40, 220.0f - scrollY }, 16, 1, GRAY);
+        }else if(matchedCount == 0){
+            // === [ADDED] message when no rooms match search ===
+            DrawTextEx(customFont, TextFormat("No rooms match \"%s\".", roomSearchInput),
+                (Vector2){ 40, 220.0f - scrollY }, 16, 1, GRAY);
         }
 
-        for (int idx = 0; idx < roomCount; idx++) {
+        for (int m = 0; m < matchedCount; m++) {
+            int idx = matchedRoomIndices[m];
             Room& room = dbRooms->at(idx);
-            int col = idx % 2;
-            int row = idx / 2;
+
+            //New code
+            DateTime selStart, selEnd;
+            BuildDateTimeRange(dates[selectedDateIndices[idx]], slots[selectedSlotIndices[idx]], selStart, selEnd);
+
+            bool occupied = false;
+            for (auto itr = allBookings.begin(); itr != allBookings.end(); ++itr) {
+                if (itr->roomCode != room.roomCode) continue;
+                if (itr->procedure == "Cancel" || itr->procedure == "Check out") continue;
+                if (!itr->startTime.isSameDay(selStart)) continue;
+                if ((itr->startTime < selEnd) && (itr->endTime > selStart)) {
+                    occupied = true;
+                    break;
+                }
+            }
+            roomOccupied[idx] = occupied;
+
+            int col = m % 2;
+            int row = m / 2;
             float cardY = startY + row * (cardH + gap) - scrollY;
             Rectangle card = { startX + col * (cardW + gap), cardY, cardW, cardH };
 
-
+            //Control current room selection
             if (!showStudentModal && insideView && CheckCollisionPointRec(mousePoint, card) && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
                 selectedCardIdx = idx;
             }
@@ -469,6 +655,17 @@ AppScreen UpdateAndDrawDashboard(
             DrawRectangleLinesEx(card, (selectedCardIdx == idx) ? 2.5f : 1.5f, (selectedCardIdx == idx) ? BLUE : LIGHTGRAY);
 
             DrawTextEx(customFont, TextFormat("Room %s", room.roomCode.c_str()), (Vector2){ card.x + 16, card.y + 14 }, 16, 1, DARKBLUE);
+
+            //Adding Room Info
+            string roomType = room.type.empty() ? "Unknown" : room.type;
+            DrawTextEx(
+                customFont,
+                TextFormat("Type: %s  |  Capacity: %d", roomType.c_str(), room.capacity),
+                (Vector2){ card.x + 16, card.y + 175 },
+                15,
+                1,
+                DARKGRAY
+            );
 
             Rectangle badge = { card.x + cardW - 108, card.y + 12, 92, 24 };
             DrawRectangleRec(badge, roomOccupied[idx] ? (Color){ 254, 226, 226, 255 } : (Color){ 220, 252, 231, 255 });
@@ -518,7 +715,8 @@ AppScreen UpdateAndDrawDashboard(
             DrawRectangleRec(slotBtn, LIGHTGRAY);
             DrawRectangleLines(slotBtn.x, slotBtn.y, slotBtn.width, slotBtn.height, GRAY);
             DrawTextEx(customFont, TextFormat("%s [Cycle]", slots[selectedSlotIndices[idx]]), (Vector2){ slotBtn.x + 10, slotBtn.y + 8 }, 13, 1, BLACK);
-
+            
+            //Controlling timeslot to be in range
             if (!showStudentModal && insideView && CheckCollisionPointRec(mousePoint, slotBtn) && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
                 selectedSlotIndices[idx] = (selectedSlotIndices[idx] + 1) % SLOT_COUNT;
             }
@@ -530,6 +728,7 @@ AppScreen UpdateAndDrawDashboard(
             bool hoverDateBook = !showStudentModal && insideView && CheckCollisionPointRec(mousePoint, bookDateBtn);
             bool hoverSlotBook = !showStudentModal && insideView && CheckCollisionPointRec(mousePoint, bookSlotBtn);
 
+            //Check whether the room was already booked or not yet
             DrawRectangleRec(bookDateBtn, canBook ? (hoverDateBook ? BLUE : DARKBLUE) : GRAY);
             const char* dateLabel = canBook ? "Book Date" : "Occupied";
             Vector2 dLblSize = MeasureTextEx(customFont, dateLabel, 14, 1);
@@ -817,12 +1016,27 @@ AppScreen UpdateAndDrawDashboard(
 // 9. MAIN ENTRY POINT
 // ==========================================
 
-//5.
+//5.Tola
 int main() {
     const int screenWidth = 1000;
     const int screenHeight = 1000;
 
+    
+
     InitWindow(screenWidth, screenHeight, "Smart Campus App");
+
+    // === [ADDED] Load dashboard icons ===
+    CampusUI::DashboardIcons dashIcons = {
+        LoadTexture("search.png"),
+        LoadTexture("logout.png"),
+        LoadTexture("booking.png"),
+        LoadTexture("mybooking.png")
+    };
+    Texture2D* iconList[4] = { &dashIcons.search, &dashIcons.logout, &dashIcons.booking, &dashIcons.myBooking };
+    for (int k = 0; k < 4; k++) {
+        if (iconList[k]->id > 0) SetTextureFilter(*iconList[k], TEXTURE_FILTER_BILINEAR);
+    }
+    // === [END ADDED] ===
 
     Font customFont = LoadFontEx("Poppins-BlackItalic.ttf", 32, 0, 250);
     SetTextureFilter(customFont.texture, TEXTURE_FILTER_BILINEAR);
@@ -875,7 +1089,7 @@ int main() {
         if (currentScreen == SCREEN_LOGIN) {
             currentScreen = CampusUI::UpdateAndDrawLoginScreen(customFont, currentUser, loginLogo, loginPtr);
         } else if (currentScreen == SCREEN_DASHBOARD) {
-            currentScreen = CampusUI::UpdateAndDrawDashboard(customFont, currentUser, roomTextures, roomListPtr, bookingPtr);
+            currentScreen = CampusUI::UpdateAndDrawDashboard(customFont, currentUser, roomTextures, roomListPtr, bookingPtr, dashIcons);
         }
 
         EndDrawing();
@@ -889,9 +1103,15 @@ int main() {
     for (int r = 0; r < CampusUI::ROOM_TEXTURE_COUNT; r++) {
         UnloadTexture(roomTextures[r]);
     }
+    
     UnloadTexture(loginLogo);
     UnloadFont(customFont);
+    UnloadTexture(dashIcons.myBooking);
+    UnloadTexture(dashIcons.booking);
+    UnloadTexture(dashIcons.logout);
+    UnloadTexture(dashIcons.search);
     CloseWindow();
+    
 
     return 0;
 }

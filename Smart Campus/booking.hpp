@@ -9,6 +9,8 @@
 #include "struct.hpp"
 #include "database.hpp"
 
+
+
 class Booking{
 private:
     Database& db;
@@ -28,6 +30,9 @@ private:
 
         for(const Reservation& booking: existBooking){
             if(newBooking.id != 0 && booking.id == newBooking.id)
+                continue;
+            // Allow re-booking after Check out or Cancel
+            if (booking.procedure == "Cancel" || booking.procedure == "Check out")
                 continue;
             if(booking.roomCode != newBooking.roomCode)
                 continue;
@@ -70,6 +75,8 @@ public:
 
     void addBooking(Reservation& newBooking){
         newBooking.id = 0;
+        //New code
+        refreshBookings();
         if(hasConflictRoom(newBooking))
             throw runtime_error("Conflict detected! Room already book.\n");
         string sql = "INSERT INTO Reservation (start_time, end_time, purpose, room_code, student_id) VALUES ('" +
@@ -169,6 +176,31 @@ public:
 
     void display(){
         existBooking.display();
+    }
+
+
+    void refreshBookings() {
+        string sql = R"(
+            WITH RankedProcedure AS (
+                SELECT
+                    p.*,
+                    ROW_NUMBER() OVER (
+                        PARTITION BY p.reservation_id
+                        ORDER BY p.procedure_time DESC, p.procedure_status_id DESC
+                    ) AS rn
+                FROM `Procedure` p
+            )
+            SELECT
+                r.*,
+                ps.procedure_status AS last_procedure
+            FROM Reservation r
+            LEFT JOIN RankedProcedure rp
+                ON r.reservation_id = rp.reservation_id
+                AND rp.rn = 1
+            LEFT JOIN Procedure_status ps
+                ON rp.procedure_status_id = ps.procedure_status_id;
+        )";
+        existBooking = db.runQuery<Reservation>(sql);
     }
 };
 
