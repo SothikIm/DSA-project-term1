@@ -190,6 +190,24 @@ void BuildDateTimeRange(const char* dateStr, const char* slotStr, DateTime& outS
     outStart = DateTime(y, m, d, sh, sm, 0);
     outEnd   = DateTime(y, m, d, eh, em, 0);
 }
+
+// [DATE-CTIME] Add helper to format today + dayOffset (0 = today, 1 = tomorrow, ...)
+static string FormatDateFromToday(int dayOffset) {
+    time_t now = time(nullptr);
+    tm tmBuf{};
+#if defined(_WIN32)
+    localtime_s(&tmBuf, &now);
+#else
+    localtime_r(&now, &tmBuf);
+#endif
+    tmBuf.tm_mday += dayOffset;
+    tmBuf.tm_isdst = -1;
+    mktime(&tmBuf);
+
+    char buf[16];
+    strftime(buf, sizeof(buf), "%Y-%m-%d", &tmBuf);
+    return string(buf);
+}
 //3.Lisinh
 AppScreen UpdateAndDrawLoginScreen(Font customFont, UserSession &outUser, Texture2D logoTex, LoginAccount* loginSvc) {
     const int screenWidth = 1000;
@@ -350,9 +368,7 @@ AppScreen UpdateAndDrawDashboard(
 ) {
     const int screenWidth = 1000;
     const int screenHeight = 1000;
-    constexpr int DATE_COUNT = 5;
     constexpr int SLOT_COUNT = 5;
-    const char* dates[DATE_COUNT] = { "2026-11-23", "2026-11-24", "2026-11-25", "2026-11-26", "2026-11-27" };
     const char* slots[SLOT_COUNT] = { "08:00 - 9:30", "9:50 - 11:20", "12:10 - 13:40", "13:50 - 15:20", "15:30 - 17:00" };
 
     static DashboardTab currentTab = TAB_BOOK_ROOM;
@@ -385,10 +401,14 @@ AppScreen UpdateAndDrawDashboard(
         : nullptr;
     const int roomCount = dbRooms != nullptr ? dbRooms->getSize() : 0;
     static vector<bool> roomOccupied;
-    static vector<int> selectedDateIndices;
     static vector<int> selectedSlotIndices;
+
+    // [DATE-CTIME] Replace fixed date array & index vector with day offsets from today
+    constexpr int MAX_DATE_OFFSET = 30;
+    static vector<int> selectedDateOffsets;
+    selectedDateOffsets.resize(roomCount, 0);
+
     roomOccupied.resize(roomCount, false);
-    selectedDateIndices.resize(roomCount, 0);
     selectedSlotIndices.resize(roomCount, 0);
     //Check the current range whether selectedCardIdx inside range 0 to roomCount - 1
     if (selectedCardIdx >= roomCount) {
@@ -627,7 +647,12 @@ AppScreen UpdateAndDrawDashboard(
 
             //New code
             DateTime selStart, selEnd;
-            BuildDateTimeRange(dates[selectedDateIndices[idx]], slots[selectedSlotIndices[idx]], selStart, selEnd);
+            
+            // [DATE-CTIME] Compute real-time date string for this room's offset
+            string currentDateStr = FormatDateFromToday(selectedDateOffsets[idx]);
+            BuildDateTimeRange(currentDateStr.c_str(), slots[selectedSlotIndices[idx]], selStart, selEnd);
+
+            
 
             bool occupied = false;
             for (auto itr = allBookings.begin(); itr != allBookings.end(); ++itr) {
@@ -686,10 +711,13 @@ AppScreen UpdateAndDrawDashboard(
 
             DrawRectangleRec(dateBox, LIGHTGRAY);
             DrawRectangleLines(dateBox.x, dateBox.y, dateBox.width, dateBox.height, GRAY);
-            DrawTextEx(customFont, dates[selectedDateIndices[idx]], (Vector2){ dateBox.x + 10, dateBox.y + 8 }, 13, 1, BLACK);
+            
+            // [DATE-CTIME] Draw live date & step offset with -- / ++
+            DrawTextEx(customFont, currentDateStr.c_str(), (Vector2){ dateBox.x + 10, dateBox.y + 8 }, 13, 1, BLACK);
 
-            bool canPrevDate = selectedDateIndices[idx] > 0;
-            bool canNextDate = selectedDateIndices[idx] < DATE_COUNT - 1;
+            bool canPrevDate = selectedDateOffsets[idx] > 0;
+            bool canNextDate = selectedDateOffsets[idx] < MAX_DATE_OFFSET;  
+
 
             bool hoverPrevDate = !showStudentModal && insideView && canPrevDate && CheckCollisionPointRec(mousePoint, prevDateBtn);
             bool hoverNextDate = !showStudentModal && insideView && canNextDate && CheckCollisionPointRec(mousePoint, nextDateBtn);
@@ -702,12 +730,15 @@ AppScreen UpdateAndDrawDashboard(
             DrawRectangleLines(nextDateBtn.x, nextDateBtn.y, nextDateBtn.width, nextDateBtn.height, GRAY);
             DrawTextEx(customFont, ">", (Vector2){ nextDateBtn.x + 10, nextDateBtn.y + 7 }, 15, 1, canNextDate ? WHITE : GRAY);
 
+            //New Code
             if (hoverPrevDate && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
-                selectedDateIndices[idx]--;
+                selectedDateOffsets[idx]--;
             }
             if (hoverNextDate && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
-                selectedDateIndices[idx]++;
+                selectedDateOffsets[idx]++;
             }
+
+            
 
            
             DrawTextEx(customFont, "Time Slot:", (Vector2){ infoX, card.y + 106 }, 13, 1, DARKGRAY);
@@ -893,10 +924,13 @@ AppScreen UpdateAndDrawDashboard(
         DrawRectangleRec(modal, WHITE);
         DrawRectangleLinesEx(modal, 2.0f, DARKBLUE);
 
+        // [DATE-CTIME] Use real-time date from selectedDateOffsets for modal summary & booking
+        string pendingDateStr = FormatDateFromToday(selectedDateOffsets[pendingRoomIdx]);
         const char* selectionSummary = (pendingMode == BookingMode::ByDate)
-            ? dates[selectedDateIndices[pendingRoomIdx]]
+            ? pendingDateStr.c_str()
             : slots[selectedSlotIndices[pendingRoomIdx]];
 
+        
         DrawTextEx(customFont,
                    TextFormat("Student Info - %s (%s)", dbRooms->at(pendingRoomIdx).roomCode.c_str(), selectionSummary),
                    (Vector2){ modal.x + 24, modal.y + 20 }, 18, 1, DARKBLUE);
@@ -965,7 +999,9 @@ AppScreen UpdateAndDrawDashboard(
                 snprintf(statusBanner, sizeof(statusBanner), "Enter a student name and a valid Student ID.");
             } else {
                 Reservation newBooking;
-                const char* selectedDate = dates[selectedDateIndices[pendingRoomIdx]];
+
+                // [DATE-CTIME]
+                const char* selectedDate = pendingDateStr.c_str();
                 const char* selectedSlot = pendingMode == BookingMode::ByDate
                     ? "All Day"
                     : slots[selectedSlotIndices[pendingRoomIdx]];
