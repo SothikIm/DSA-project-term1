@@ -96,7 +96,7 @@ const Room* FindRoomByCode(const vector<Room>* rooms, const string& code) {
 }
 
 
-// === [ADDED] 1. Search string helpers (lowercase + strip optional "room " prefix) ===
+//Search string helpers (lowercase + strip optional "room " prefix)
 static string ToLowerCopy(const string& s) {
     string out = s;
     for (char& ch : out) {
@@ -115,9 +115,7 @@ static string NormalizeRoomQuery(const char* raw) {
     while (!q.empty() && isspace(static_cast<unsigned char>(q.back()))) q.pop_back();
     return q;
 }
-// === [END ADDED 1] ===
 
-// === [ADDED] Dashboard icon bundle & safe tint-aware draw helper ===
 struct DashboardIcons {
     Texture2D search;
     Texture2D logout;
@@ -141,7 +139,6 @@ static void DrawIconFitted(Texture2D tex, Rectangle bounds, Color tint = WHITE) 
     };
     DrawTexturePro(tex, src, dst, (Vector2){ 0.0f, 0.0f }, 0.0f, tint);
 }
-// === [END ADDED] ===
 
 //1.Lisinh
 void DrawRoomSchematic(int textureIndex, Rectangle box, const Texture2D roomTextures[ROOM_TEXTURE_COUNT], Font customFont) {
@@ -191,7 +188,7 @@ void BuildDateTimeRange(const char* dateStr, const char* slotStr, DateTime& outS
     outEnd   = DateTime(y, m, d, eh, em, 0);
 }
 
-// [DATE-CTIME] Add helper to format today + dayOffset (0 = today, 1 = tomorrow, ...)
+//To help recognize from today to 30days ahead
 static string FormatDateFromToday(int dayOffset) {
     time_t now = time(nullptr);
     tm tmBuf{};
@@ -208,6 +205,7 @@ static string FormatDateFromToday(int dayOffset) {
     strftime(buf, sizeof(buf), "%Y-%m-%d", &tmBuf);
     return string(buf);
 }
+
 //3.Lisinh
 AppScreen UpdateAndDrawLoginScreen(Font customFont, UserSession &outUser, Texture2D logoTex, LoginAccount* loginSvc) {
     const int screenWidth = 1000;
@@ -357,6 +355,7 @@ AppScreen UpdateAndDrawLoginScreen(Font customFont, UserSession &outUser, Textur
     return SCREEN_LOGIN;
 
 }
+
 //4.Tola
 AppScreen UpdateAndDrawDashboard(
     Font customFont,
@@ -375,11 +374,10 @@ AppScreen UpdateAndDrawDashboard(
     static int selectedCardIdx = 0;
     static char statusBanner[160] = "Pick a Date or Time Slot independently and confirm.";
 
-    // === [ADDED] 2. Search bar state variables ===
+    //Search bar state variables
     static bool searchActive = false;
     static char roomSearchInput[32] = "";
     static int searchLen = 0;
-    // === [END ADDED 2] ===
 
     //Scrolling View
     static float scrollY = 0.0f;
@@ -403,13 +401,14 @@ AppScreen UpdateAndDrawDashboard(
     static vector<bool> roomOccupied;
     static vector<int> selectedSlotIndices;
 
-    // [DATE-CTIME] Replace fixed date array & index vector with day offsets from today
+    //To help changing from array of day to ctime day
     constexpr int MAX_DATE_OFFSET = 30;
     static vector<int> selectedDateOffsets;
     selectedDateOffsets.resize(roomCount, 0);
 
     roomOccupied.resize(roomCount, false);
     selectedSlotIndices.resize(roomCount, 0);
+
     //Check the current range whether selectedCardIdx inside range 0 to roomCount - 1
     if (selectedCardIdx >= roomCount) {
         if (roomCount > 0) {
@@ -462,6 +461,7 @@ AppScreen UpdateAndDrawDashboard(
     Rectangle logoutBtn = { 870, 18, 90, 34 };
     bool hoverLogout = !showStudentModal && CheckCollisionPointRec(mousePoint, logoutBtn);
     DrawRectangleRec(logoutBtn, hoverLogout ? RED : (Color){ 200, 45, 45, 255 });
+    
     //With icon
     DrawIconFitted(icons.logout, { logoutBtn.x + 8, logoutBtn.y + 8, 18, 18 }, WHITE);
     DrawTextEx(customFont, "Log Out", (Vector2){ logoutBtn.x + 30, logoutBtn.y + 9 }, 14, 1, WHITE);
@@ -478,7 +478,7 @@ AppScreen UpdateAndDrawDashboard(
     Rectangle tab2Btn = { 230, 90, 200, 38 };
     
 
-    // === [ADDED] 3. Search box & Clear button on the top tab row ===
+    //Search box & Clear button on the top tab row
     Rectangle searchTabBox   = { 442, 90, 434, 38 };
     Rectangle clearSearchBtn = { 884, 90, 76,  38 };
 
@@ -527,7 +527,6 @@ AppScreen UpdateAndDrawDashboard(
             searchActive = false;
         }
     }
-    // === [END ADDED 3] ===
 
     if (!showStudentModal) {
         if (CheckCollisionPointRec(mousePoint, tab1Btn) && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
@@ -554,7 +553,7 @@ AppScreen UpdateAndDrawDashboard(
     DrawIconFitted(icons.myBooking, { tab2Btn.x + 10, tab2Btn.y + 9, 20, 20 }, tab2Active ? WHITE : DARKGRAY);
     DrawTextEx(customFont, TextFormat("My Bookings (%d)", bookingCount), (Vector2){ tab2Btn.x + 35, tab2Btn.y + 11 }, 14, 1, tab2Active ? WHITE : DARKGRAY);
 
-    // === [ADDED] 4. Draw inline search box & Clear button ===
+    //Draw inline search box & Clear button
     DrawRectangleRec(searchTabBox, WHITE);
     DrawRectangleLinesEx(searchTabBox, searchActive ? 2.0f : 1.5f, searchActive ? BLUE : GRAY);
     DrawIconFitted(icons.search, { searchTabBox.x + 10, searchTabBox.y + 9, 20, 20 }, DARKGRAY);
@@ -570,7 +569,6 @@ AppScreen UpdateAndDrawDashboard(
     DrawRectangleRec(clearSearchBtn, LIGHTGRAY);
     DrawRectangleLinesEx(clearSearchBtn, 1.0f, GRAY);
     DrawTextEx(customFont, "Clear", (Vector2){ clearSearchBtn.x + 17, clearSearchBtn.y + 10 }, 14, 1, DARKGRAY);
-    // === [END ADDED 4] ===
 
     // Status Banner
     DrawRectangle(40, 142, 920, 34, (Color){ 232, 240, 254, 255 });
@@ -578,7 +576,7 @@ AppScreen UpdateAndDrawDashboard(
     DrawTextEx(customFont, statusBanner, (Vector2){ 55, 151 }, 14, 1, DARKBLUE);
 
 
-    // === [ADDED] 5. Filter matching room indices by roomCode ===
+    //Filter matching room indices by roomCode
     string roomQuery = NormalizeRoomQuery(roomSearchInput);
     vector<int> matchedRoomIndices;
     for (int rIdx = 0; rIdx < roomCount; rIdx++) {
@@ -589,7 +587,6 @@ AppScreen UpdateAndDrawDashboard(
         }
     }
     const int matchedCount = static_cast<int>(matchedRoomIndices.size());
-    // === [END ADDED 5] ===
 
     // --- SCROLL INPUT & CLAMPING ---
     const float cardW = 448.0f;
@@ -636,7 +633,7 @@ AppScreen UpdateAndDrawDashboard(
                 : "Connect to the database to load rooms.",
                 (Vector2){ 40, 220.0f - scrollY }, 16, 1, GRAY);
         }else if(matchedCount == 0){
-            // === [ADDED] message when no rooms match search ===
+            //Message when no rooms match search
             DrawTextEx(customFont, TextFormat("No rooms match \"%s\".", roomSearchInput),
                 (Vector2){ 40, 220.0f - scrollY }, 16, 1, GRAY);
         }
@@ -648,7 +645,7 @@ AppScreen UpdateAndDrawDashboard(
             //New code
             DateTime selStart, selEnd;
             
-            // [DATE-CTIME] Compute real-time date string for this room's offset
+            //Compute real-time date string for this room's offset
             string currentDateStr = FormatDateFromToday(selectedDateOffsets[idx]);
             BuildDateTimeRange(currentDateStr.c_str(), slots[selectedSlotIndices[idx]], selStart, selEnd);
 
@@ -712,7 +709,7 @@ AppScreen UpdateAndDrawDashboard(
             DrawRectangleRec(dateBox, LIGHTGRAY);
             DrawRectangleLines(dateBox.x, dateBox.y, dateBox.width, dateBox.height, GRAY);
             
-            // [DATE-CTIME] Draw live date & step offset with -- / ++
+            //Draw live date & step offset with -- / ++
             DrawTextEx(customFont, currentDateStr.c_str(), (Vector2){ dateBox.x + 10, dateBox.y + 8 }, 13, 1, BLACK);
 
             bool canPrevDate = selectedDateOffsets[idx] > 0;
@@ -924,7 +921,7 @@ AppScreen UpdateAndDrawDashboard(
         DrawRectangleRec(modal, WHITE);
         DrawRectangleLinesEx(modal, 2.0f, DARKBLUE);
 
-        // [DATE-CTIME] Use real-time date from selectedDateOffsets for modal summary & booking
+        //Use real-time date from selectedDateOffsets for modal summary & booking
         string pendingDateStr = FormatDateFromToday(selectedDateOffsets[pendingRoomIdx]);
         const char* selectionSummary = (pendingMode == BookingMode::ByDate)
             ? pendingDateStr.c_str()
@@ -1061,7 +1058,7 @@ int main() {
 
     InitWindow(screenWidth, screenHeight, "Smart Campus App");
 
-    // === [ADDED] Load dashboard icons ===
+    //Load dashboard icons
     CampusUI::DashboardIcons dashIcons = {
         LoadTexture("search.png"),
         LoadTexture("logout.png"),
@@ -1072,7 +1069,6 @@ int main() {
     for (int k = 0; k < 4; k++) {
         if (iconList[k]->id > 0) SetTextureFilter(*iconList[k], TEXTURE_FILTER_BILINEAR);
     }
-    // === [END ADDED] ===
 
     Font customFont = LoadFontEx("Poppins-BlackItalic.ttf", 32, 0, 250);
     SetTextureFilter(customFont.texture, TEXTURE_FILTER_BILINEAR);
